@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Denim Store Kochi — Wholesale Admin Dashboard</title>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Custom Complete Stylesheet (Separate File — No Tailwind CDN Needed) -->
+  <link rel="stylesheet" href="css/styles.css" />
+
+  <!-- Auth Guard (redirects to login.html when signed out) -->
+  <script src="js/auth.js" data-require-auth="true"></script>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+
+  <!-- Mobile Overlay Backdrop -->
+  <div id="mobileBackdrop" class="mobile-backdrop hidden"></div>
+
+  <div class="app-shell">
+
+    <!-- ==================== LEFT SIDEBAR ==================== -->
+    <aside id="sidebar" class="sidebar">
+
+      <!-- Close button (mobile) -->
+      <button type="button" id="closeSidebarBtn" class="sidebar-close-btn" aria-label="Close sidebar">
+        <i data-lucide="x"></i>
+      </button>
+
+      <!-- Brand Logo -->
+      <div class="sidebar-brand">
+        <img src="assets/images/logo-denim-store-white.png" alt="Denim Store Kochi — Wholesale Division" class="sidebar-logo-img" />
+      </div>
+
+      <!-- Navigation -->
+      <nav class="sidebar-nav sidebar-scroll">
+        <a href="#dashboard" data-nav="dashboard" class="nav-item active">
+          <i data-lucide="home"></i>
+          <span>Dashboard</span>
+        </a>
+
+        <a href="#products" data-nav="products" class="nav-item">
+          <i data-lucide="package"></i>
+          <span class="nav-label-grow">Products</span>
+          <i data-lucide="chevron-right" class="nav-chevron"></i>
+        </a>
+
+        <button type="button" id="sidebarAddProductBtn" class="nav-item">
+          <i data-lucide="plus-circle"></i>
+          <span>Add Product</span>
+        </button>
+
+        <a href="#inventory" data-nav="inventory" class="nav-item">
+          <i data-lucide="box"></i>
+          <span>Inventory</span>
+        </a>
+
+        <a href="#orders" data-nav="orders" class="nav-item">
+          <i data-lucide="shopping-cart"></i>
+          <span>Orders</span>
+        </a>
+
+        <a href="#analytics" data-nav="analytics" class="nav-item">
+          <i data-lucide="bar-chart-3"></i>
+          <span>Analytics</span>
+        </a>
+
+        <a href="#customers" data-nav="customers" class="nav-item">
+          <i data-lucide="users"></i>
+          <span>Customers</span>
+        </a>
+
+        <a href="#marketing" data-nav="marketing" class="nav-item">
+          <i data-lucide="megaphone"></i>
+          <span>Marketing</span>
+        </a>
+
+        <a href="#settings" data-nav="settings" class="nav-item">
+          <i data-lucide="settings"></i>
+          <span>Settings</span>
+        </a>
+      </nav>
+
+      <!-- Promo Card -->
+      <div class="sidebar-promo-wrap">
+        <div class="promo-card">
+          <img src="assets/images/denim-promo.png" alt="Premium Denim Wholesale" onerror="this.style.display='none'" />
+          <div class="promo-overlay"></div>
+          <div class="promo-content">
+            <div class="promo-title">Premium Denim<br />Wholesale</div>
+            <div class="promo-sub">Denim Store Kochi</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom User Section -->
+      <div class="sidebar-footer">
+        <button type="button" class="user-chip">
+          <div class="user-avatar">MR</div>
+          <div class="user-meta">
+            <div class="user-name">MR Rafi</div>
+            <div class="user-role">Admin</div>
+          </div>
+          <i data-lucide="chevron-down" class="user-chevron"></i>
+        </button>
+
+        <button type="button" id="logoutBtn" class="logout-btn">
+          <i data-lucide="log-out"></i>
+          <span>Logout</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ==================== MAIN CONTENT AREA ==================== -->
+    <main class="main-content">
+
+      <!-- Top Header Bar -->
+      <header class="top-header">
+        <div class="top-header-left">
+          <button type="button" id="openSidebarBtn" class="icon-menu-btn" aria-label="Open menu">
+            <i data-lucide="menu"></i>
+          </button>
+
+          <div class="global-search-wrap">
+            <i data-lucide="search" class="search-icon"></i>
+            <input id="globalSearchInput" type="text" placeholder="Search products, orders..." class="global-search-input" />
+          </div>
+        </div>
+
+        <div class="top-header-right">
+          <button type="button" id="notificationBtn" class="bell-btn" aria-label="Notifications">
+            <i data-lucide="bell"></i>
+            <span class="bell-badge">3</span>
+          </button>
+
+          <div class="header-user-chip">
+            <div class="header-user-avatar">MR</div>
+            <div class="header-user-meta">
+              <div class="header-user-name">MR Rafi</div>
+              <div class="header-user-role">Admin</div>
+            </div>
+          </div>
+
+          <button type="button" id="openDrawerBtn" class="mobile-add-btn">
+            <i data-lucide="plus"></i>
+            <span>Add Product</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Scrollable Dashboard Body -->
+      <div class="dashboard-body">
+
+        <!-- Dashboard Title Row -->
+        <section id="dashboard" class="page-header">
+          <div>
+            <h1 class="page-title">Dashboard</h1>
+            <p class="page-subtitle">Welcome back! Here's what's happening with your store.</p>
+          </div>
+
+          <div class="dropdown-anchor">
+            <button type="button" id="dateRangeBtn" class="date-range-btn">
+              <i data-lucide="calendar"></i>
+              <span id="dateRangeLabel">Last 30 Days</span>
+              <i data-lucide="chevron-down"></i>
+            </button>
+            <div id="dateRangeMenu" class="dropdown-menu hidden">
+              <button type="button" data-range="7" class="dropdown-menu-btn">Last 7 Days</button>
+              <button type="button" data-range="30" class="dropdown-menu-btn is-active">Last 30 Days</button>
+              <button type="button" data-range="90" class="dropdown-menu-btn">Last 90 Days</button>
+              <button type="button" data-range="365" class="dropdown-menu-btn">This Year</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- KPI Cards Row (4 Cards) -->
+        <section class="kpi-grid">
+
+          <!-- Card 1: Total Products (Dark Hero Card) -->
+          <div class="kpi-card kpi-card-dark">
+            <div class="kpi-top">
+              <div class="kpi-icon kpi-icon-blue">
+                <i data-lucide="shopping-bag"></i>
+              </div>
+              <div class="kpi-info">
+                <div class="kpi-label">Total Products</div>
+                <div class="kpi-value-row">
+                  <span id="kpiTotalProducts" class="kpi-value">245</span>
+                  <span id="kpiProductsTrend" class="kpi-trend">↑ 12%</span>
+                </div>
+              </div>
+            </div>
+            <div class="sparkline-wrap">
+              <canvas id="sparkProducts"></canvas>
+            </div>
+          </div>
+
+          <!-- Card 2: Total Stock -->
+          <div class="kpi-card">
+            <div class="kpi-top">
+              <div class="kpi-icon kpi-icon-violet">
+                <i data-lucide="box"></i>
+              </div>
+              <div class="kpi-info">
+                <div class="kpi-label">Total Stock</div>
+                <div class="kpi-value-row">
+                  <span id="kpiTotalStock" class="kpi-value">12,480</span>
+                  <span class="kpi-unit">Pcs</span>
+                  <span id="kpiStockTrend" class="kpi-trend">↑ 8%</span>
+                </div>
+              </div>
+            </div>
+            <div class="sparkline-wrap">
+              <canvas id="sparkStock"></canvas>
+            </div>
+          </div>
+
+          <!-- Card 3: Total Orders -->
+          <div class="kpi-card">
+            <div class="kpi-top">
+              <div class="kpi-icon kpi-icon-emerald">
+                <i data-lucide="shopping-cart"></i>
+              </div>
+              <div class="kpi-info">
+                <div class="kpi-label">Total Orders</div>
+                <div class="kpi-value-row">
+                  <span id="kpiTotalOrders" class="kpi-value">1,230</span>
+                  <span id="kpiOrdersTrend" class="kpi-trend">↑ 15%</span>
+                </div>
+              </div>
+            </div>
+            <div class="sparkline-wrap">
+              <canvas id="sparkOrders"></canvas>
+            </div>
+          </div>
+
+          <!-- Card 4: Avg Rating -->
+          <div class="kpi-card">
+            <div class="kpi-top">
+              <div class="kpi-icon kpi-icon-amber">
+                <i data-lucide="star"></i>
+              </div>
+              <div class="kpi-info">
+                <div class="kpi-label">Avg Rating</div>
+                <div class="kpi-value-row">
+                  <span id="kpiAvgRating" class="kpi-value">5.0</span>
+                  <span class="kpi-stars" aria-label="5 out of 5 stars">
+                    <i data-lucide="star"></i>
+                    <i data-lucide="star"></i>
+                    <i data-lucide="star"></i>
+                    <i data-lucide="star"></i>
+                    <i data-lucide="star"></i>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div class="sparkline-wrap">
+              <canvas id="sparkRating"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <!-- Middle Analytics Row (3 Cards) -->
+        <section id="analytics" class="analytics-grid">
+
+          <!-- Sales Overview -->
+          <div class="card analytics-sales">
+            <div class="card-head">
+              <h2 class="card-title">Sales Overview</h2>
+              <div class="sales-select-wrap">
+                <select id="salesRangeSelect" aria-label="Sales overview range" class="sales-range-select">
+                  <option value="6m">Last 6 Months</option>
+                  <option value="12m">Last 12 Months</option>
+                </select>
+                <i data-lucide="chevron-down" class="select-chevron"></i>
+              </div>
+            </div>
+            <div class="sales-chart-wrap">
+              <canvas id="salesOverviewChart"></canvas>
+            </div>
+          </div>
+
+          <!-- Top Products -->
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">Top Products</h2>
+              <button type="button" id="viewAllTopBtn" class="view-all-btn">View All →</button>
+            </div>
+            <div id="topProductsList" class="top-products-list">
+              <!-- Populated by js/app.js -->
+            </div>
+          </div>
+
+          <!-- Stock by Color -->
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">Stock by Color</h2>
+            </div>
+            <div class="stock-color-body">
+              <div class="donut-wrap">
+                <canvas id="stockColorChart"></canvas>
+                <div class="donut-center">
+                  <span class="donut-center-num">5</span>
+                  <span class="donut-center-sub">Colors</span>
+                </div>
+              </div>
+              <ul id="colorLegendList" class="color-legend-list">
+                <!-- Populated by js/charts.js -->
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- Bottom Section: Products Management Table -->
+        <section id="products" class="table-card">
+
+          <div class="table-card-head">
+            <div class="table-title-group">
+              <div class="table-title-icon">
+                <i data-lucide="box"></i>
+              </div>
+              <h2 class="table-title">Products Management</h2>
+            </div>
+
+            <div class="table-controls">
+              <div class="table-search-wrap">
+                <i data-lucide="search" class="table-search-icon"></i>
+                <input id="tableSearchInput" type="text" placeholder="Search products..." class="table-search-input" />
+              </div>
+
+              <div class="dropdown-anchor">
+                <button type="button" id="filterBtn" class="btn-filter">
+                  <span id="filterBtnLabel">Filter</span>
+                  <i data-lucide="chevron-down"></i>
+                </button>
+                <div id="filterMenu" class="dropdown-menu filter-menu hidden">
+                  <div>
+                    <label for="filterFit" class="filter-label">Fit Type</label>
+                    <select id="filterFit" class="form-input form-select">
+                      <option value="All">All Fits</option>
+                      <option value="Straight Fit">Straight Fit</option>
+                      <option value="Wide Leg">Wide Leg</option>
+                      <option value="Regular">Regular</option>
+                      <option value="Boot Cut">Boot Cut</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="filterStatus" class="filter-label">Status</label>
+                    <select id="filterStatus" class="form-input form-select">
+                      <option value="All">All Status</option>
+                      <option value="Active">Active</option>
+                      <option value="Low Stock">Low Stock</option>
+                      <option value="Draft">Draft</option>
+                    </select>
+                  </div>
+                  <div class="filter-actions">
+                    <button type="button" id="resetFiltersBtn" class="link-btn-muted">Reset</button>
+                    <button type="button" id="applyFiltersBtn" class="link-btn-primary">Apply</button>
+                  </div>
+                </div>
+              </div>
+
+              <button type="button" id="tableAddProductBtn" class="btn-navy">
+                <i data-lucide="plus"></i>
+                <span>Add Product</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="table-scroll custom-scroll">
+            <table class="products-table">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" id="selectAllCheckbox" class="custom-checkbox" aria-label="Select all products" /></th>
+                  <th>Product</th>
+                  <th>Brand</th>
+                  <th>Fit</th>
+                  <th>Fabric</th>
+                  <th>Size Ratio</th>
+                  <th>MOQ</th>
+                  <th>Code</th>
+                  <th>Colors</th>
+                  <th>Stock</th>
+                  <th>Rating</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="productsTableBody">
+                <!-- Populated by js/app.js -->
+              </tbody>
+            </table>
+          </div>
+
+          <div id="emptyTableState" class="empty-state hidden">
+            <i data-lucide="package-search"></i>
+            <p class="empty-title">No products found</p>
+            <p class="empty-sub">Try adjusting your search or filter criteria.</p>
+          </div>
+
+          <div class="table-footer">
+            <div id="paginationInfo">Showing 1–5 of 245 products</div>
+            <div id="paginationControls" class="pagination-controls"></div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+    <!-- ==================== RIGHT PANEL: ADD NEW PRODUCT ==================== -->
+    <aside id="addProductDrawer" class="right-drawer">
+
+      <div class="panel-header-denim">
+        <div class="panel-header-user">
+          <div class="user-avatar user-avatar-lg">MR</div>
+          <div class="user-meta">
+            <div class="user-name">MR Rafi</div>
+            <div class="user-role">Admin</div>
+          </div>
+        </div>
+        <button type="button" id="closeDrawerTopBtn" class="drawer-top-close" aria-label="Close Add Product panel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18"/>
+            <path d="m6 6 12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <form id="productForm" class="product-form">
+        <div class="form-scroll-body custom-scroll">
+
+          <div class="panel-title-row">
+            <div>
+              <h2 id="formHeading" class="panel-title">Add New Product</h2>
+              <p id="formSubheading" class="panel-subtitle">Fill in the details to add a new product</p>
+            </div>
+            <button type="button" id="closeDrawerBtn" class="panel-close-btn" aria-label="Close panel">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 6 6 18"/>
+                <path d="m6 6 12 12"/>
+              </svg>
+            </button>
+          </div>
+
+          <input type="hidden" id="editingProductId" value="" />
+
+          <!-- Upload Dropzone -->
+          <div>
+            <input type="file" id="productImageInput" accept="image/png,image/jpeg,image/webp" class="hidden" />
+            <div id="uploadDropzone" class="upload-dropzone">
+              <div id="uploadPlaceholder" class="upload-placeholder">
+                <div class="upload-icon-circle">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 13v8"/>
+                    <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/>
+                    <path d="m8 17 4-4 4 4"/>
+                  </svg>
+                </div>
+                <div class="upload-title">Upload Product Images</div>
+                <div class="upload-hint">Drag &amp; drop or click to upload</div>
+                <div class="upload-formats">( JPG, PNG, WebP )</div>
+              </div>
+              <div id="uploadPreviewWrap" class="upload-preview-wrap hidden">
+                <img id="uploadPreviewImg" src="" alt="Product preview" class="upload-preview-img" />
+                <div class="user-meta">
+                  <div id="uploadFileName" class="upload-file-name">image.png</div>
+                  <div class="upload-ready">Ready to upload</div>
+                  <button type="button" id="removeUploadBtn" class="upload-remove-btn">Remove image</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Product Details Form -->
+          <div>
+            <h3 class="form-section-title">Product Details</h3>
+
+            <div class="form-fields">
+              <div>
+                <label for="brandName" class="form-label">Brand Name</label>
+                <div class="field-rel">
+                  <select id="brandName" class="form-input form-select">
+                    <option value="Cross Country">Cross Country</option>
+                    <option value="Cross Morgan">Cross Morgan</option>
+                    <option value="Armani">Armani</option>
+                    <option value="Kids Line">Kids Line</option>
+                  </select>
+                  <i data-lucide="chevron-down" class="select-chevron"></i>
+                </div>
+              </div>
+
+              <div>
+                <label for="productName" class="form-label">Product Name <span class="req-star">*</span></label>
+                <input id="productName" type="text" required value="Straight Fit Jeans" placeholder="e.g., Straight Fit Jeans" class="form-input" />
+              </div>
+
+              <div>
+                <label for="productFit" class="form-label">Fit <span class="req-star">*</span></label>
+                <div class="field-rel">
+                  <select id="productFit" required class="form-input form-select">
+                    <option value="Straight Fit">Straight Fit</option>
+                    <option value="Wide Leg">Wide Leg</option>
+                    <option value="Regular">Regular</option>
+                    <option value="Boot Cut">Boot Cut</option>
+                    <option value="Slim Fit">Slim Fit</option>
+                  </select>
+                  <i data-lucide="chevron-down" class="select-chevron"></i>
+                </div>
+              </div>
+
+              <div>
+                <label for="productFabric" class="form-label">Fabric <span class="req-star">*</span></label>
+                <div class="field-rel">
+                  <select id="productFabric" required class="form-input form-select">
+                    <option value="Non Lycra">Non Lycra</option>
+                    <option value="Lycra">Lycra</option>
+                    <option value="Cotton Twill">Cotton Twill</option>
+                    <option value="Stretch Denim">Stretch Denim</option>
+                  </select>
+                  <i data-lucide="chevron-down" class="select-chevron"></i>
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <div>
+                  <label for="sizeRatio" class="form-label">Size Ratio <span class="req-star">*</span></label>
+                  <input id="sizeRatio" type="text" required value="28-36" placeholder="28-36" class="form-input" />
+                </div>
+                <div>
+                  <label for="productMoq" class="form-label">MOQ <span class="req-star">*</span></label>
+                  <input id="productMoq" type="text" required value="5 Pcs" placeholder="5 Pcs" class="form-input" />
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <div>
+                  <label for="productCode" class="form-label">Product Code <span class="req-star">*</span></label>
+                  <input id="productCode" type="text" required value="KLC13" placeholder="KLC13" class="form-input form-input-upper" />
+                </div>
+                <div>
+                  <label for="productRating" class="form-label">Rating</label>
+                  <div class="field-rel">
+                    <span class="field-star-icon">★</span>
+                    <select id="productRating" class="form-input form-select form-input-icon-left">
+                      <option value="5.0">5.0</option>
+                      <option value="4.9">4.9</option>
+                      <option value="4.8">4.8</option>
+                      <option value="4.5">4.5</option>
+                      <option value="4.0">4.0</option>
+                    </select>
+                    <i data-lucide="chevron-down" class="select-chevron"></i>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label class="form-label">Colors</label>
+                <div id="colorSwatches" class="swatches-row">
+                  <button type="button" data-color="#1E3A5F" title="Dark Blue" class="color-swatch selected" style="background-color:#1E3A5F;"></button>
+                  <button type="button" data-color="#4A6B91" title="Blue" class="color-swatch selected" style="background-color:#4A6B91;"></button>
+                  <button type="button" data-color="#9CA3AF" title="Grey" class="color-swatch selected" style="background-color:#9CA3AF;"></button>
+                  <button type="button" data-color="#CBB692" title="Beige" class="color-swatch selected" style="background-color:#CBB692;"></button>
+                  <button type="button" data-color="#0F172A" title="Black" class="color-swatch selected" style="background-color:#0F172A;"></button>
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <div>
+                  <label for="stockQty" class="form-label">Stock Quantity <span class="req-star">*</span></label>
+                  <input id="stockQty" type="number" min="0" required value="1245" placeholder="1245" class="form-input" />
+                </div>
+                <div>
+                  <label for="productStatus" class="form-label">Status</label>
+                  <div class="field-rel">
+                    <span id="statusDotIndicator" class="status-dot-indicator"></span>
+                    <select id="productStatus" class="form-input form-select form-input-icon-left">
+                      <option value="Active">Active</option>
+                      <option value="Low Stock">Low Stock</option>
+                      <option value="Draft">Draft</option>
+                    </select>
+                    <i data-lucide="chevron-down" class="select-chevron"></i>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sticky Bottom Actions -->
+        <div class="form-footer">
+          <button type="submit" id="saveProductBtn" class="btn-save">
+            <i data-lucide="save"></i>
+            <span id="saveBtnLabel">Save Product</span>
+          </button>
+          <button type="button" id="cancelProductBtn" class="btn-cancel">Cancel</button>
+        </div>
+      </form>
+    </aside>
+
+  </div>
+
+  <!-- ==================== VIEW PRODUCT MODAL ==================== -->
+  <div id="viewModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="modalProductName" class="modal-head-title">Product Details</h3>
+          <p id="modalProductCode" class="modal-head-sub">Code: KLC13</p>
+        </div>
+        <button type="button" id="closeViewModalBtn" class="modal-close-btn" aria-label="Close modal">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-product-top">
+          <img id="modalProductImg" src="" alt="" class="modal-product-img" />
+          <div class="modal-meta">
+            <div class="modal-brand" id="modalProductBrand">Cross Country</div>
+            <div id="modalProductStatus"><span class="status-badge status-active">Active</span></div>
+            <div>Stock: <strong id="modalProductStock">1,245 Pcs</strong></div>
+          </div>
+        </div>
+        <div class="modal-spec-grid">
+          <div><span class="modal-spec-label">Fit</span><strong id="modalProductFit">Straight Fit</strong></div>
+          <div><span class="modal-spec-label">Fabric</span><strong id="modalProductFabric">Non Lycra</strong></div>
+          <div><span class="modal-spec-label">Size Ratio</span><strong id="modalProductSize">28-36</strong></div>
+          <div><span class="modal-spec-label">MOQ</span><strong id="modalProductMoq">5 Pcs</strong></div>
+          <div><span class="modal-spec-label">Rating</span><strong id="modalProductRating">5.0 ★</strong></div>
+          <div>
+            <span class="modal-spec-label">Available Colors</span>
+            <div id="modalProductColors" class="modal-colors"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="modalEditBtn" class="btn-navy">Edit Product</button>
+          <button type="button" id="modalCloseFooterBtn" class="btn-cancel">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- Separate JavaScript Modules -->
+  <script src="js/data.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
