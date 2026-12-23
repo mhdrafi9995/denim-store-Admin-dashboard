@@ -217,25 +217,36 @@ window.DenimCharts = (() => {
   }
 
   /* ---------- Stock by Color Donut Chart ---------- */
-  function renderStockByColor() {
+  function renderStockByColor(customItems = null) {
     const canvas = document.getElementById('stockColorChart');
     const legendEl = document.getElementById('colorLegendList');
+    const centerNum = document.querySelector('.donut-center-num');
     if (!canvas) return;
 
-    const items = window.DENIM_DATA.stockByColor;
+    const items = Array.isArray(customItems)
+      ? customItems
+      : window.DENIM_DATA.stockByColor;
+
+    if (centerNum) {
+      centerNum.textContent = String(items.length);
+    }
 
     if (donutChart) {
       donutChart.destroy();
     }
 
+    const chartData = items.length
+      ? items
+      : [{ name: 'No Stock', percentage: 100, color: '#E2E8F0' }];
+
     donutChart = new Chart(canvas.getContext('2d'), {
       type: 'doughnut',
       data: {
-        labels: items.map((i) => i.name),
+        labels: chartData.map((i) => i.name),
         datasets: [
           {
-            data: items.map((i) => i.percentage),
-            backgroundColor: items.map((i) => i.color),
+            data: chartData.map((i) => i.percentage),
+            backgroundColor: chartData.map((i) => i.color),
             borderColor: '#FFFFFF',
             borderWidth: 2.5,
             hoverOffset: 5,
@@ -262,18 +273,20 @@ window.DenimCharts = (() => {
     });
 
     if (legendEl) {
-      legendEl.innerHTML = items
-        .map(
-          (item) => `
-          <li class="color-legend-item">
-            <span class="color-legend-left">
-              <span class="color-legend-dot" style="background-color:${item.color};"></span>
-              ${item.name}
-            </span>
-            <span class="color-legend-pct">${item.percentage}%</span>
-          </li>`
-        )
-        .join('');
+      legendEl.innerHTML = items.length
+        ? items
+            .map(
+              (item) => `
+              <li class="color-legend-item">
+                <span class="color-legend-left">
+                  <span class="color-legend-dot" style="background-color:${item.color};"></span>
+                  ${item.name}
+                </span>
+                <span class="color-legend-pct">${item.percentage}%</span>
+              </li>`
+            )
+            .join('')
+        : '<li class="color-legend-item"><span class="color-legend-left">No color stock yet</span><span class="color-legend-pct">0%</span></li>';
     }
   }
 

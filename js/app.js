@@ -7,15 +7,19 @@
   const PAGE_SIZE = 5;
 
   const state = {
-    products: [...window.DENIM_DATA.products],
-    totalDisplayBase: 245,
+    products: [],
+    dataSource: 'loading', // 'supabase' once live Table loads
+    dbRole: 'anon',
+    totalDisplayBase: 0,
     currentPage: 1,
     searchQuery: '',
     filterFit: 'All',
     filterStatus: 'All',
     selectedIds: new Set(),
     uploadedImageData: null,
+    uploadedImageFile: null,
     activeModalProductId: null,
+    isSaving: false,
   };
 
   /* ---------- Utility Helpers ---------- */
@@ -54,10 +58,28 @@
     if (status === 'Low Stock') {
       return '<span class="status-badge status-low">Low Stock</span>';
     }
-    if (status === 'Draft') {
-      return '<span class="status-badge status-draft">Draft</span>';
+    if (status === 'Inactive' || status === 'Draft' || status === false) {
+      return `<span class="status-badge status-draft">${status === false ? 'Inactive' : escapeHtml(status)}</span>`;
     }
     return '<span class="status-badge status-active">Active</span>';
+  }
+
+  function setSelectValueCaseInsensitive(selectEl, value) {
+    if (!selectEl) return;
+    const target = String(value || '').trim();
+    if (!target) return;
+    const match = Array.from(selectEl.options).find(
+      (opt) => opt.value.toLowerCase() === target.toLowerCase()
+    );
+    if (match) {
+      selectEl.value = match.value;
+    } else {
+      const opt = document.createElement('option');
+      opt.value = target;
+      opt.textContent = target;
+      selectEl.appendChild(opt);
+      selectEl.value = target;
+    }
   }
 
   function formatTwoLineName(name) {
@@ -83,27 +105,74 @@
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="8" fill="#F1F5F9"/><path d="M22 14h20l3 36h-9l-4-20-4 20h-9l3-36z" fill="#1E3A5F"/></svg>`
     );
 
-  /* ---------- Render Top Products Card ---------- */
+  /* ---------- Render Top Products Card (Live from Supabase products) ---------- */
   function renderTopProducts() {
     const listEl = document.getElementById('topProductsList');
     if (!listEl) return;
 
-    listEl.innerHTML = window.DENIM_DATA.topProducts
+    if (!state.products.length) {
+      listEl.innerHTML =
+        '<div class="top-product-row"><div class="top-product-name" style="color:#94a3b8;font-weight:500;">No products in Supabase table yet. Click Add Product to create your first item.</div></div>';
+      return;
+    }
+
+    const sorted = [...state.products]
+      .sort((a, b) => (Number(b.stock) || 0) - (Number(a.stock) || 0))
+      .slice(0, 3);
+
+    listEl.innerHTML = sorted
       .map(
-        (item) => `
+        (item, idx) => `
         <div class="top-product-row">
-          <span class="top-rank">${item.rank}</span>
+          <span class="top-rank">${idx + 1}</span>
           <div class="thumb-box">
             <img src="${item.image}" alt="${escapeHtml(item.name)}" class="product-thumb-img" onerror="this.src='${fallbackThumb}'" />
           </div>
-          <div class="top-product-name">${escapeHtml(item.name)}</div>
+          <div class="top-product-name">${escapeHtml(item.brand)}\n${escapeHtml(item.fit)}</div>
           <div class="top-product-stats">
-            <div class="top-product-sold">${item.sold}</div>
-            <div class="top-product-growth">${item.growth}</div>
+            <div class="top-product-sold">${formatNumber(item.stock)} pcs</div>
+            <div class="top-product-growth">${escapeHtml(item.code)}</div>
           </div>
         </div>`
       )
       .join('');
+  }
+
+  /* ---------- Compute Live Stock by Color for Donut Chart ---------- */
+  function computeStockByColorData() {
+    if (!state.products.length) return [];
+
+    const palette = {
+      Blue: '#2563EB',
+      'Dark Blue': '#1B3A66',
+      Grey: '#94A3B8',
+      Beige: '#D3BE9B',
+      Black: '#0F172A',
+    };
+
+    const counts = {};
+    let total = 0;
+
+    state.products.forEach((p) => {
+      const cols = Array.isArray(p.colors) && p.colors.length ? p.colors : ['#1B3A66'];
+      const perColorStock = Math.max(1, Number(p.stock) || 0) / cols.length;
+      cols.forEach((hex) => {
+        const label = window.SupabaseService?.colorHexToLabel(hex) || 'Blue';
+        counts[label] = (counts[label] || 0) + perColorStock;
+        total += perColorStock;
+      });
+    });
+
+    if (total <= 0) return [];
+
+    return Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([name, val]) => ({
+        name,
+        percentage: Math.round((val / total) * 100),
+        color: palette[name] || '#4A6B91',
+      }));
   }
 
   /* ---------- Filtered Products ---------- */
@@ -142,6 +211,25 @@
     if (filtered.length === 0) {
       tbody.innerHTML = '';
       emptyState.classList.remove('hidden');
+      const titleEl = emptyState.querySelector('.empty-title');
+      const subEl = emptyState.querySelector('.empty-sub');
+      if (state.products.length === 0 && state.dataSource === 'supabase') {
+        if (titleEl) {
+          titleEl.textContent = `0 products returned from public."Table" (role: ${state.dbRole})`;
+        }
+        if (subEl) {
+          subEl.textContent =
+            state.dbRole === 'anon'
+              ? 'No Supabase Auth session active — requests use "anon" role. Add an RLS SELECT policy or sign out and sign in with your Supabase Auth user.'
+              : 'Signed in as "authenticated", but RLS returned 0 rows. Verify the SELECT policy on public."Table" allows authenticated users.';
+        }
+      } else if (state.dataSource === 'error') {
+        if (titleEl) titleEl.textContent = 'Unable to load products from Supabase';
+        if (subEl) subEl.textContent = 'Open browser DevTools Console (F12) to inspect the Supabase error details.';
+      } else {
+        if (titleEl) titleEl.textContent = 'No products found';
+        if (subEl) subEl.textContent = 'Try adjusting your search or filter criteria.';
+      }
       paginationInfo.textContent = 'Showing 0 products';
       paginationControls.innerHTML = '';
       return;
@@ -153,9 +241,10 @@
       .map((p) => {
         const checked = state.selectedIds.has(p.id) ? 'checked' : '';
         const dots = p.colors
-          .slice(0, 4)
+          .slice(0, 5)
           .map((hex) => `<span class="color-dot" style="background-color:${hex};"></span>`)
           .join('');
+        const ratingDisplay = p.rating ? `${escapeHtml(p.rating)} <span class="star-gold">★</span>` : '—';
 
         return `
         <tr data-id="${p.id}">
@@ -176,9 +265,9 @@
           <td>${escapeHtml(p.sizeRatio)}</td>
           <td>${escapeHtml(p.moq)}</td>
           <td class="code-cell">${escapeHtml(p.code)}</td>
-          <td><div class="dots-group">${dots}</div></td>
+          <td title="${escapeHtml(p.colorsText || '')}"><div class="dots-group">${dots}</div></td>
           <td class="stock-cell">${formatNumber(p.stock)}</td>
-          <td class="rating-cell">${escapeHtml(p.rating)} <span class="star-gold">★</span></td>
+          <td class="rating-cell">${ratingDisplay}</td>
           <td>${getStatusBadge(p.status)}</td>
           <td>
             <div class="actions-group">
@@ -201,16 +290,9 @@
 
     const showFrom = startIdx + 1;
     const showTo = Math.min(startIdx + pageRows.length, filtered.length);
-    const totalShown =
-      state.searchQuery || state.filterFit !== 'All' || state.filterStatus !== 'All'
-        ? filtered.length
-        : state.totalDisplayBase;
-    paginationInfo.textContent = `Showing ${showFrom}–${showTo} of ${totalShown} products`;
+    paginationInfo.textContent = `Showing ${showFrom}–${showTo} of ${filtered.length} products`;
 
-    const displayPageCount =
-      state.searchQuery || state.filterFit !== 'All' || state.filterStatus !== 'All'
-        ? totalPages
-        : Math.max(totalPages, 5);
+    const displayPageCount = totalPages;
 
     let html = `
       <button type="button" data-page="${Math.max(1, state.currentPage - 1)}" ${state.currentPage === 1 ? 'disabled' : ''}
@@ -235,20 +317,91 @@
     }
   }
 
-  /* ---------- KPI Refresh ---------- */
-  function updateKpisFromProducts(rangeKey = '30') {
-    const base = window.DENIM_DATA.kpiByRange[rangeKey] || window.DENIM_DATA.kpiByRange['30'];
-    const diffProducts = state.products.length - window.DENIM_DATA.products.length;
-    const totalProductsCount = base.products + diffProducts;
+  /* ---------- KPI & Charts Refresh (Live from Supabase Table) ---------- */
+  function updateKpisFromProducts() {
+    const totalProductsCount = state.products.length;
+    const totalStockSum = state.products.reduce((acc, p) => acc + (Number(p.stock) || 0), 0);
+    const ratedProducts = state.products.filter((p) => p.rating != null && !Number.isNaN(Number(p.rating)));
+    const avgRatingVal = ratedProducts.length
+      ? (ratedProducts.reduce((acc, p) => acc + Number(p.rating), 0) / ratedProducts.length).toFixed(1)
+      : '—';
+    const lowStockCount = state.products.filter(
+      (p) => Number(p.stock) <= Number(p.lowStockThreshold || 300)
+    ).length;
 
     document.getElementById('kpiTotalProducts').textContent = formatNumber(totalProductsCount);
-    document.getElementById('kpiProductsTrend').textContent = base.productsTrend;
-    document.getElementById('kpiTotalStock').textContent = formatNumber(base.stock);
-    document.getElementById('kpiStockTrend').textContent = base.stockTrend;
-    document.getElementById('kpiTotalOrders').textContent = formatNumber(base.orders);
-    document.getElementById('kpiOrdersTrend').textContent = base.ordersTrend;
-    document.getElementById('kpiAvgRating').textContent = base.rating;
+    document.getElementById('kpiProductsTrend').textContent =
+      state.dataSource === 'supabase' ? 'Live DB' : 'Connecting...';
+    document.getElementById('kpiTotalStock').textContent = formatNumber(totalStockSum);
+    document.getElementById('kpiStockTrend').textContent = lowStockCount
+      ? `${lowStockCount} Low`
+      : totalProductsCount
+        ? 'Healthy'
+        : '0 Pcs';
+    document.getElementById('kpiAvgRating').textContent = avgRatingVal;
     state.totalDisplayBase = totalProductsCount;
+
+    const bellBadge = document.querySelector('#notificationBtn .bell-badge');
+    if (bellBadge) {
+      bellBadge.textContent = String(lowStockCount);
+      bellBadge.style.display = lowStockCount > 0 ? 'flex' : 'none';
+    }
+
+    renderTopProducts();
+    window.DenimCharts?.renderStockByColor(computeStockByColorData());
+  }
+
+  /* ---------- Apply Signed-In Profile to UI ---------- */
+  function applyActiveUserProfile() {
+    const session = window.CrossCountryAuth?.getSession?.();
+    if (!session) return;
+
+    document.querySelectorAll('.user-avatar, .header-user-avatar').forEach((el) => {
+      el.textContent = session.initials || 'MR';
+    });
+    document.querySelectorAll('.user-name, .header-user-name').forEach((el) => {
+      el.textContent = session.name || 'MR Rafi';
+    });
+    document.querySelectorAll('.user-role, .header-user-role').forEach((el) => {
+      el.textContent = session.role || 'Admin';
+    });
+  }
+
+  /* ---------- Load Products From Supabase public."Table" (NO Demo Fallback) ---------- */
+  async function loadProductsFromSupabase(showSuccessToast = false) {
+    if (!window.SupabaseService || !window.SupabaseService.isConfigured()) {
+      showToast('Supabase configuration is missing in js/config.js.', 'error');
+      return;
+    }
+
+    const res = await window.SupabaseService.fetchProducts();
+    if (res.ok) {
+      state.dataSource = 'supabase';
+      state.dbRole = res.role || 'anon';
+      state.products = res.products;
+      updateKpisFromProducts();
+      renderTable();
+      console.info(
+        `[Supabase] Connected to "${res.tableName}" as "${state.dbRole}" — ${res.products.length} row(s).`
+      );
+      if (res.products.length === 0) {
+        showToast(
+          `Connected as "${state.dbRole}" — 0 rows visible on public."Table" (RLS policy required).`,
+          'info'
+        );
+      } else if (showSuccessToast) {
+        showToast(`Loaded ${res.products.length} product(s) from Supabase.`);
+      }
+      return;
+    }
+
+    state.dataSource = 'error';
+    state.dbRole = res.role || 'anon';
+    state.products = [];
+    updateKpisFromProducts();
+    renderTable();
+    console.error('[Supabase] Fetch error:', res.message, res.error);
+    showToast(res.message, 'error');
   }
 
   /* ---------- Drawer / Sidebar Controls ---------- */
@@ -315,18 +468,20 @@
   function populateFormForEdit(product) {
     document.getElementById('editingProductId').value = product.id;
     document.getElementById('formHeading').textContent = 'Edit Product';
-    document.getElementById('formSubheading').textContent = `Updating ${product.code} details`;
+    document.getElementById('formSubheading').textContent = `Updating ${product.code} (ID: ${product.id})`;
     document.getElementById('saveBtnLabel').textContent = 'Update Product';
-    document.getElementById('brandName').value = product.brand;
+    setSelectValueCaseInsensitive(document.getElementById('brandName'), product.brand);
     document.getElementById('productName').value = product.name;
-    document.getElementById('productFit').value = product.fit;
-    document.getElementById('productFabric').value = product.fabric;
+    setSelectValueCaseInsensitive(document.getElementById('productFit'), product.fit);
+    setSelectValueCaseInsensitive(document.getElementById('productFabric'), product.fabric);
     document.getElementById('sizeRatio').value = product.sizeRatio;
     document.getElementById('productMoq').value = product.moq;
     document.getElementById('productCode').value = product.code;
-    document.getElementById('productRating').value = product.rating;
     document.getElementById('stockQty').value = product.stock;
-    document.getElementById('productStatus').value = product.status;
+    setSelectValueCaseInsensitive(
+      document.getElementById('productStatus'),
+      product.statusBool === false ? 'Draft' : 'Active'
+    );
     updateStatusDot();
 
     document.querySelectorAll('#colorSwatches .color-swatch').forEach((btn) => {
@@ -349,6 +504,7 @@
   /* ---------- Image Upload ---------- */
   function clearImagePreview() {
     state.uploadedImageData = null;
+    state.uploadedImageFile = null;
     document.getElementById('productImageInput').value = '';
     document.getElementById('uploadPlaceholder').classList.remove('hidden');
     document.getElementById('uploadPreviewWrap').classList.add('hidden');
@@ -360,6 +516,7 @@
       showToast('Please select a valid JPG, PNG, or WebP image.', 'error');
       return;
     }
+    state.uploadedImageFile = file;
     const reader = new FileReader();
     reader.onload = (e) => {
       state.uploadedImageData = e.target.result;
@@ -383,7 +540,10 @@
     document.getElementById('modalProductFabric').textContent = product.fabric;
     document.getElementById('modalProductSize').textContent = product.sizeRatio;
     document.getElementById('modalProductMoq').textContent = product.moq;
-    document.getElementById('modalProductRating').textContent = `${product.rating} ★`;
+    document.getElementById('modalProductRating').textContent = product.rating ? `${product.rating} ★` : '—';
+
+    const stockInput = document.getElementById('modalStockInput');
+    if (stockInput) stockInput.value = product.stock;
 
     document.getElementById('modalProductStatus').innerHTML = getStatusBadge(product.status);
     document.getElementById('modalProductColors').innerHTML = product.colors
@@ -437,7 +597,15 @@
     });
 
     document.getElementById('notificationBtn')?.addEventListener('click', () => {
-      showToast('3 new wholesale inquiries awaiting review.', 'info');
+      const lowItems = state.products.filter(
+        (p) => Number(p.stock) <= Number(p.lowStockThreshold || 300)
+      );
+      if (lowItems.length > 0) {
+        const names = lowItems.slice(0, 3).map((p) => `${p.code} (${p.stock})`).join(', ');
+        showToast(`Low stock alert (${lowItems.length}): ${names}`, 'info');
+      } else {
+        showToast('All products are well stocked.', 'success');
+      }
     });
     document.getElementById('logoutBtn')?.addEventListener('click', () => {
       if (window.CrossCountryAuth) {
@@ -525,10 +693,10 @@
       });
     });
 
-    document.getElementById('productsTableBody')?.addEventListener('click', (e) => {
+    document.getElementById('productsTableBody')?.addEventListener('click', async (e) => {
       const checkbox = e.target.closest('.row-checkbox');
       if (checkbox) {
-        const id = Number(checkbox.dataset.id);
+        const id = isNaN(Number(checkbox.dataset.id)) ? checkbox.dataset.id : Number(checkbox.dataset.id);
         if (checkbox.checked) state.selectedIds.add(id);
         else state.selectedIds.delete(id);
         return;
@@ -536,28 +704,34 @@
 
       const editBtn = e.target.closest('.action-edit');
       if (editBtn) {
-        const product = state.products.find((p) => p.id === Number(editBtn.dataset.id));
+        const product = state.products.find((p) => String(p.id) === String(editBtn.dataset.id));
         if (product) populateFormForEdit(product);
         return;
       }
 
       const viewBtn = e.target.closest('.action-view');
       if (viewBtn) {
-        const product = state.products.find((p) => p.id === Number(viewBtn.dataset.id));
+        const product = state.products.find((p) => String(p.id) === String(viewBtn.dataset.id));
         if (product) openViewModal(product);
         return;
       }
 
       const deleteBtn = e.target.closest('.action-delete');
       if (deleteBtn) {
-        const id = Number(deleteBtn.dataset.id);
-        const product = state.products.find((p) => p.id === id);
+        const rawId = deleteBtn.dataset.id;
+        const product = state.products.find((p) => String(p.id) === String(rawId));
         if (!product) return;
-        state.products = state.products.filter((p) => p.id !== id);
-        state.selectedIds.delete(id);
-        updateKpisFromProducts();
-        renderTable();
-        showToast(`Deleted "${product.name}".`, 'info');
+
+        try {
+          deleteBtn.disabled = true;
+          await window.SupabaseService.deleteProduct(product.id);
+          showToast(`Deleted "${product.name}" (Code: ${product.code}) from Supabase.`);
+          await loadProductsFromSupabase(false);
+        } catch (err) {
+          deleteBtn.disabled = false;
+          const info = window.SupabaseService.classifyError(err);
+          showToast(info.message, 'error');
+        }
       }
     });
 
@@ -609,46 +783,70 @@
       if (e.dataTransfer?.files?.[0]) handleImageFile(e.dataTransfer.files[0]);
     });
 
-    document.getElementById('productForm')?.addEventListener('submit', (e) => {
+    document.getElementById('productForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (state.isSaving) return;
 
+      const saveBtn = document.getElementById('saveProductBtn');
+      const saveLabel = document.getElementById('saveBtnLabel');
       const editingId = document.getElementById('editingProductId').value;
       const selectedColors = Array.from(document.querySelectorAll('#colorSwatches .color-swatch.selected')).map(
         (el) => el.dataset.color
       );
 
+      const previousProduct = editingId
+        ? state.products.find((p) => String(p.id) === String(editingId))
+        : null;
+
+      // Preserve original Colors text (e.g. "5 COLOURS") when editing without changing swatches
+      let colorsTextOverride = '';
+      if (previousProduct && previousProduct.colorsText) {
+        const prevSet = [...previousProduct.colors].map((c) => c.toUpperCase()).sort().join(',');
+        const nextSet = [...selectedColors].map((c) => c.toUpperCase()).sort().join(',');
+        if (prevSet === nextSet) {
+          colorsTextOverride = previousProduct.colorsText;
+        }
+      }
+
       const payload = {
-        name: document.getElementById('productName').value.trim(),
         brand: document.getElementById('brandName').value,
         fit: document.getElementById('productFit').value,
         fabric: document.getElementById('productFabric').value,
         sizeRatio: document.getElementById('sizeRatio').value.trim(),
         moq: document.getElementById('productMoq').value.trim(),
         code: document.getElementById('productCode').value.trim().toUpperCase(),
-        rating: document.getElementById('productRating').value,
-        colors: selectedColors.length ? selectedColors : ['#1B3A66'],
-        stock: Number(document.getElementById('stockQty').value) || 0,
+        colors: selectedColors,
+        colorsText: colorsTextOverride,
+        stock: document.getElementById('stockQty').value,
         status: document.getElementById('productStatus').value,
-        image: state.uploadedImageData || 'assets/images/product-straight-fit.png',
       };
 
-      if (editingId) {
-        const idx = state.products.findIndex((p) => p.id === Number(editingId));
-        if (idx !== -1) {
-          state.products[idx] = { ...state.products[idx], ...payload };
-          showToast(`Updated "${payload.name}" successfully.`);
-        }
-      } else {
-        const newId = Math.max(0, ...state.products.map((p) => p.id)) + 1;
-        state.products.unshift({ id: newId, ...payload });
-        state.currentPage = 1;
-        showToast(`Added "${payload.name}" to catalog!`);
-      }
+      state.isSaving = true;
+      saveBtn.disabled = true;
+      saveLabel.textContent = editingId ? 'Updating...' : 'Saving...';
 
-      updateKpisFromProducts();
-      renderTable();
-      resetFormToAddMode();
-      closeDrawer();
+      try {
+        if (editingId) {
+          const updated = await window.SupabaseService.updateProduct(editingId, payload);
+          showToast(`Updated "${updated.code}" in Supabase Table!`);
+        } else {
+          const created = await window.SupabaseService.addProduct(payload);
+          state.currentPage = 1;
+          showToast(`Saved "${created.code}" (ID: ${created.id}) to Supabase Table!`);
+        }
+
+        await loadProductsFromSupabase(false);
+        resetFormToAddMode();
+        closeDrawer();
+      } catch (err) {
+        const info = window.SupabaseService.classifyError(err);
+        showToast(info.message, 'error');
+        console.error('[Supabase] Save error:', err);
+      } finally {
+        state.isSaving = false;
+        saveBtn.disabled = false;
+        saveLabel.textContent = editingId ? 'Update Product' : 'Save Product';
+      }
     });
 
     document.getElementById('cancelProductBtn')?.addEventListener('click', () => {
@@ -662,20 +860,53 @@
       if (e.target.id === 'viewModal') closeViewModal();
     });
     document.getElementById('modalEditBtn')?.addEventListener('click', () => {
-      const product = state.products.find((p) => p.id === state.activeModalProductId);
+      const product = state.products.find((p) => String(p.id) === String(state.activeModalProductId));
       closeViewModal();
       if (product) populateFormForEdit(product);
+    });
+
+    document.getElementById('modalSaveStockBtn')?.addEventListener('click', async () => {
+      const product = state.products.find((p) => String(p.id) === String(state.activeModalProductId));
+      const input = document.getElementById('modalStockInput');
+      const btn = document.getElementById('modalSaveStockBtn');
+      if (!product || !input) return;
+
+      const newQty = Math.max(0, Number(input.value) || 0);
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+
+      try {
+        const updated = await window.SupabaseService.updateStock(product.id, newQty);
+        document.getElementById('modalProductStock').textContent = `${formatNumber(updated.stock)} Pcs`;
+        document.getElementById('modalProductStatus').innerHTML = getStatusBadge(updated.status);
+        await loadProductsFromSupabase(false);
+        showToast(`Stock updated to ${formatNumber(updated.stock)} Pcs in Supabase Table!`);
+      } catch (err) {
+        const info = window.SupabaseService.classifyError(err);
+        showToast(info.message, 'error');
+        console.error('[Supabase] Stock update error:', err);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Update Stock';
+      }
     });
   }
 
   /* ---------- Init ---------- */
-  document.addEventListener('DOMContentLoaded', () => {
+  document.addEventListener('DOMContentLoaded', async () => {
+    // Enforce verified Supabase Auth + Admin role before fetching protected stock data
+    if (window.CrossCountryAuth?.verifyAdminSession) {
+      const adminUser = await window.CrossCountryAuth.verifyAdminSession();
+      if (!adminUser) return;
+    }
+    applyActiveUserProfile();
+    window.DenimCharts?.init();
     renderTopProducts();
     renderTable();
-    window.DenimCharts?.init();
     bindEvents();
     if (window.lucide) {
       window.lucide.createIcons();
     }
+    loadProductsFromSupabase(false);
   });
 })();

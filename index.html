@@ -13,6 +13,12 @@
   <!-- Custom Complete Stylesheet (Separate File — No Tailwind CDN Needed) -->
   <link rel="stylesheet" href="css/styles.css" />
 
+  <!-- Supabase JS SDK (local copy — zero CDN failure) & Config -->
+  <script src="js/vendor/supabase.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/supabase-service.js"></script>
+
   <!-- Auth Guard (redirects to login.html when signed out) -->
   <script src="js/auth.js" data-require-auth="true"></script>
 
@@ -501,7 +507,7 @@
 
               <div>
                 <label for="productName" class="form-label">Product Name <span class="req-star">*</span></label>
-                <input id="productName" type="text" required value="Straight Fit Jeans" placeholder="e.g., Straight Fit Jeans" class="form-input" />
+                <input id="productName" type="text" value="Straight Fit Jeans" placeholder="e.g., Straight Fit Jeans (display only)" class="form-input" />
               </div>
 
               <div>
@@ -577,7 +583,7 @@
               <div class="form-row-2">
                 <div>
                   <label for="stockQty" class="form-label">Stock Quantity <span class="req-star">*</span></label>
-                  <input id="stockQty" type="number" min="0" required value="1245" placeholder="1245" class="form-input" />
+                  <input id="stockQty" type="number" min="0" max="32767" required value="1245" placeholder="1245" class="form-input" />
                 </div>
                 <div>
                   <label for="productStatus" class="form-label">Status</label>
@@ -639,6 +645,13 @@
           <div>
             <span class="modal-spec-label">Available Colors</span>
             <div id="modalProductColors" class="modal-colors"></div>
+          </div>
+        </div>
+        <div class="modal-stock-update">
+          <label for="modalStockInput" class="modal-spec-label">Quick Stock Update</label>
+          <div class="modal-stock-row">
+            <input id="modalStockInput" type="number" min="0" max="32767" class="form-input" placeholder="New stock qty" />
+            <button type="button" id="modalSaveStockBtn" class="btn-navy">Update Stock</button>
           </div>
         </div>
         <div class="modal-footer">

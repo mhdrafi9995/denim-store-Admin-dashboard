@@ -1,0 +1,10 @@
+# Environment & local generated config (keep secrets/project config out of Git)
+.env
+.env.local
+js/config.js
+
+# Dependencies & logs
+node_modules/
+*.log
+.DS_Store
+Thumbs.db

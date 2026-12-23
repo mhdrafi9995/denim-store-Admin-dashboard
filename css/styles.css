@@ -2116,6 +2116,24 @@ svg {
   gap: 8px;
 }
 
+.modal-stock-update {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+}
+
+.modal-stock-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.modal-stock-row .form-input {
+  flex: 1;
+}
+
 /* ---------- Toast ---------- */
 .toast-container {
   position: fixed;
