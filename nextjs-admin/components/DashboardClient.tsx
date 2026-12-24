@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Bell,
@@ -8,13 +8,15 @@ import {
   Calendar,
   ChevronDown,
   Eye,
+  Mail,
   Menu,
+  MessageSquare,
   PackageSearch,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   ShoppingBag,
-  ShoppingCart,
   Star,
   Trash2,
 } from 'lucide-react';
@@ -33,6 +35,12 @@ import {
   type Product,
   type ProductPayload,
 } from '@/types/product';
+import {
+  ENQUIRY_STATUSES,
+  formatEnquiryDateTime,
+  type Enquiry,
+  type EnquiryStatus,
+} from '@/types/enquiry';
 import Sidebar from './Sidebar';
 import AddProductDrawer from './AddProductDrawer';
 import ViewProductModal from './ViewProductModal';
@@ -40,14 +48,25 @@ import { KpiSparkline, SalesOverviewChart, StockByColorChart } from './Charts';
 
 const PAGE_SIZE = 5;
 
+interface EnquiryStats {
+  total: number | null;
+  newCount: number | null;
+}
+
 interface DashboardClientProps {
   initialProducts: Product[];
+  initialEnquiries: Enquiry[];
+  initialEnquiryStats: EnquiryStats;
+  initialEnquiriesError: string | null;
   initialError: string | null;
   adminUser: { name: string; email: string; role: string; initials: string };
 }
 
 export default function DashboardClient({
   initialProducts,
+  initialEnquiries,
+  initialEnquiryStats,
+  initialEnquiriesError,
   initialError,
   adminUser,
 }: DashboardClientProps) {
@@ -55,6 +74,13 @@ export default function DashboardClient({
   const supabase = useMemo(() => createClient(), []);
 
   const [products, setProducts] = useState<Product[]>(initialProducts);
+  const [enquiries, setEnquiries] = useState<Enquiry[]>(initialEnquiries);
+  const [enquiriesError, setEnquiriesError] = useState<string | null>(initialEnquiriesError);
+  const [enquirySearch, setEnquirySearch] = useState('');
+  const [enquiryPage, setEnquiryPage] = useState(1);
+  const [updatingEnquiryId, setUpdatingEnquiryId] = useState<string | number | null>(null);
+  const [refreshingEnquiries, setRefreshingEnquiries] = useState(false);
+  const [enquiryStats, setEnquiryStats] = useState<EnquiryStats>(initialEnquiryStats);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -80,13 +106,86 @@ export default function DashboardClient({
     setTimeout(() => setToast(null), 3000);
   }
 
+  const refreshEnquiryStats = useCallback(async () => {
+    setRefreshingEnquiries(true);
+    try {
+      const res = await fetch('/api/enquiries', { cache: 'no-store' });
+      const json = (await res.json()) as {
+        enquiries?: Enquiry[];
+        stats?: EnquiryStats;
+        error?: string;
+      };
+      if (!res.ok || !json.enquiries || !json.stats) {
+        const msg = json.error || `HTTP ${res.status}: Unable to load enquiries.`;
+        setEnquiriesError(msg);
+        showToast(msg, 'error');
+        return;
+      }
+      setEnquiriesError(null);
+      setEnquiries(json.enquiries);
+      setEnquiryStats(json.stats);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to load enquiries.';
+      setEnquiriesError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setRefreshingEnquiries(false);
+    }
+  }, []);
+
+  async function handleEnquiryStatusChange(id: string | number, nextStatus: EnquiryStatus) {
+    setUpdatingEnquiryId(id);
+    try {
+      const res = await fetch(`/api/enquiries/${encodeURIComponent(String(id))}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const json = (await res.json()) as { enquiry?: Enquiry; error?: string };
+      if (!res.ok || !json.enquiry) {
+        throw new Error(json.error || 'Status update failed.');
+      }
+
+      const updated = json.enquiry;
+      setEnquiries((prev) => {
+        const nextList = prev.map((item) => (item.id === id ? updated : item));
+        setEnquiryStats({
+          total: nextList.length,
+          newCount: nextList.filter((e) => e.status === 'New').length,
+        });
+        return nextList;
+      });
+      showToast(`Enquiry status updated to "${updated.status}".`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Status update failed.', 'error');
+    } finally {
+      setUpdatingEnquiryId(null);
+    }
+  }
+
+  useEffect(() => {
+    const channel = supabase
+      .channel('enquiries-stats-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'enquiries' }, () => {
+        void refreshEnquiryStats();
+      })
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [supabase, refreshEnquiryStats]);
+
   async function refreshProducts() {
     setRefreshing(true);
     try {
-      const { data, error } = await supabase
-        .from(PRODUCTS_TABLE)
-        .select(PRODUCT_SELECT_COLUMNS)
-        .order('id', { ascending: false });
+      const [{ data, error }] = await Promise.all([
+        supabase
+          .from(PRODUCTS_TABLE)
+          .select(PRODUCT_SELECT_COLUMNS)
+          .order('id', { ascending: false }),
+        refreshEnquiryStats(),
+      ]);
 
       if (error) {
         showToast(error.message, 'error');
@@ -152,14 +251,14 @@ export default function DashboardClient({
         if (previousProduct?.imagePath && (uploaded || payload.removeImage)) {
           await supabase.storage.from(STORAGE_BUCKET).remove([previousProduct.imagePath]);
         }
-        showToast(`Updated "${row.Code}" in Supabase.`);
+        showToast(`Updated "${row.Code || row.Brand}" in Supabase.`);
       } else {
         const { error } = await supabase.from(PRODUCTS_TABLE).insert(row);
         if (error) {
           if (uploaded?.path) await supabase.storage.from(STORAGE_BUCKET).remove([uploaded.path]);
           throw error;
         }
-        showToast(`Saved "${row.Code}" to Supabase!`);
+        showToast(`Saved "${row.Code || row.Brand}" to Supabase!`);
         setCurrentPage(1);
       }
 
@@ -224,10 +323,6 @@ export default function DashboardClient({
   }
 
   // Computed metrics from live Supabase rows
-  const totalStock = useMemo(
-    () => products.reduce((sum, p) => sum + p.stock, 0),
-    [products]
-  );
   const lowStockCount = useMemo(
     () => products.filter((p) => p.stock <= p.lowStockThreshold).length,
     [products]
@@ -284,6 +379,25 @@ export default function DashboardClient({
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
   const pageRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  const filteredEnquiries = useMemo(() => {
+    const q = enquirySearch.trim().toLowerCase();
+    const qDigits = q.replace(/\D/g, '');
+    return enquiries.filter((enq) => {
+      if (!q) return true;
+      const shopMatch = enq.shopName.toLowerCase().includes(q);
+      const phoneRaw = enq.mobile.toLowerCase();
+      const phoneDigits = phoneRaw.replace(/\D/g, '');
+      return shopMatch || phoneRaw.includes(q) || (qDigits.length > 0 && phoneDigits.includes(qDigits));
+    });
+  }, [enquiries, enquirySearch]);
+
+  const totalEnquiryPages = Math.max(1, Math.ceil(filteredEnquiries.length / PAGE_SIZE));
+  const safeEnquiryPage = Math.min(enquiryPage, totalEnquiryPages);
+  const enquiryPageRows = filteredEnquiries.slice(
+    (safeEnquiryPage - 1) * PAGE_SIZE,
+    safeEnquiryPage * PAGE_SIZE
+  );
 
   return (
     <>
@@ -394,13 +508,14 @@ export default function DashboardClient({
 
               <div className="kpi-card">
                 <div className="kpi-top">
-                  <div className="kpi-icon kpi-icon-violet"><Box /></div>
+                  <div className="kpi-icon kpi-icon-violet"><MessageSquare /></div>
                   <div className="kpi-info">
-                    <div className="kpi-label">Total Stock</div>
+                    <div className="kpi-label">Total Enquiries</div>
                     <div className="kpi-value-row">
-                      <span className="kpi-value">{totalStock.toLocaleString()}</span>
-                      <span className="kpi-unit">Pcs</span>
-                      <span className="kpi-trend">{lowStockCount ? `${lowStockCount} Low` : 'Healthy'}</span>
+                      <span className="kpi-value">
+                        {enquiryStats.total !== null ? enquiryStats.total.toLocaleString() : '—'}
+                      </span>
+                      <span className="kpi-trend">Live DB</span>
                     </div>
                   </div>
                 </div>
@@ -409,12 +524,14 @@ export default function DashboardClient({
 
               <div className="kpi-card">
                 <div className="kpi-top">
-                  <div className="kpi-icon kpi-icon-emerald"><ShoppingCart /></div>
+                  <div className="kpi-icon kpi-icon-emerald"><Mail /></div>
                   <div className="kpi-info">
-                    <div className="kpi-label">Total Orders</div>
+                    <div className="kpi-label">New Enquiries</div>
                     <div className="kpi-value-row">
-                      <span className="kpi-value">1,230</span>
-                      <span className="kpi-trend">↑ 15%</span>
+                      <span className="kpi-value">
+                        {enquiryStats.newCount !== null ? enquiryStats.newCount.toLocaleString() : '—'}
+                      </span>
+                      <span className="kpi-trend">New</span>
                     </div>
                   </div>
                 </div>
@@ -668,6 +785,140 @@ export default function DashboardClient({
                     </button>
                   ))}
                   <button type="button" className="page-btn" disabled={safePage === totalPages} onClick={() => setCurrentPage(safePage + 1)}>→</button>
+                </div>
+              </div>
+            </section>
+
+            {/* Enquiry Management Table (Live from public.enquiries) */}
+            <section id="enquiries" className="table-card">
+              <div className="table-card-head">
+                <div className="table-title-group">
+                  <div className="table-title-icon"><MessageSquare /></div>
+                  <h2 className="table-title">Enquiry Management</h2>
+                </div>
+
+                <div className="table-controls">
+                  <div className="table-search-wrap">
+                    <Search className="table-search-icon" />
+                    <input
+                      type="text"
+                      value={enquirySearch}
+                      onChange={(e) => {
+                        setEnquirySearch(e.target.value);
+                        setEnquiryPage(1);
+                      }}
+                      placeholder="Search shop or phone..."
+                      className="table-search-input"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    className="btn-filter"
+                    disabled={refreshingEnquiries}
+                    onClick={refreshEnquiryStats}
+                  >
+                    <RefreshCw />
+                    <span>{refreshingEnquiries ? 'Syncing...' : 'Refresh'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="table-scroll custom-scroll">
+                <table className="products-table">
+                  <thead>
+                    <tr>
+                      <th>Shop Name</th>
+                      <th>Mobile Number</th>
+                      <th>City / State</th>
+                      <th>Wholesale Category</th>
+                      <th>Requirement / Set Quantity</th>
+                      <th>Submitted Date</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {enquiryPageRows.map((enq) => {
+                      const digits = enq.mobile.replace(/\D/g, '');
+                      const waNum = digits.length === 10 ? `91${digits}` : digits;
+                      const reqText = enq.requirement || '—';
+
+                      return (
+                        <tr key={enq.id}>
+                          <td className="brand-cell">{enq.shopName || '—'}</td>
+                          <td>
+                            {enq.mobile ? (
+                              <a
+                                href={`https://wa.me/${waNum}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{ color: '#1e3a5f', fontWeight: 600, whiteSpace: 'nowrap' }}
+                              >
+                                {enq.mobile}
+                              </a>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td>{enq.location || '—'}</td>
+                          <td>{enq.category || '—'}</td>
+                          <td>{reqText}</td>
+                          <td style={{ whiteSpace: 'nowrap' }}>{formatEnquiryDateTime(enq.createdAt)}</td>
+                          <td>
+                            <select
+                              className="form-input form-select"
+                              value={enq.status}
+                              disabled={updatingEnquiryId === enq.id}
+                              onChange={(e) => handleEnquiryStatusChange(enq.id, e.target.value as EnquiryStatus)}
+                              aria-label={`Update status for ${enq.shopName || 'enquiry'}`}
+                              style={{ minWidth: 118, padding: '4px 26px 4px 8px', height: 30, fontSize: 12 }}
+                            >
+                              {ENQUIRY_STATUSES.map((st) => (
+                                <option key={st} value={st}>{st}</option>
+                              ))}
+                            </select>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {filteredEnquiries.length === 0 && (
+                <div className="empty-state">
+                  <MessageSquare />
+                  <p className="empty-title">
+                    {enquiriesError
+                      ? 'Unable to load enquiries from Supabase'
+                      : enquirySearch.trim()
+                        ? 'No matching enquiries'
+                        : '0 enquiries returned from public.enquiries'}
+                  </p>
+                  <p className="empty-sub">
+                    {enquiriesError
+                      ? enquiriesError
+                      : enquirySearch.trim()
+                        ? 'Try searching another shop name or phone number.'
+                        : 'If records exist in Supabase Table Editor, run supabase/enquiries-rls.sql so Admin can SELECT them.'}
+                  </p>
+                </div>
+              )}
+
+              <div className="table-footer">
+                <div>
+                  {filteredEnquiries.length
+                    ? `Showing ${(safeEnquiryPage - 1) * PAGE_SIZE + 1}–${Math.min(safeEnquiryPage * PAGE_SIZE, filteredEnquiries.length)} of ${filteredEnquiries.length} enquiries`
+                    : 'Showing 0 enquiries'}
+                </div>
+                <div className="pagination-controls">
+                  <button type="button" className="page-btn" disabled={safeEnquiryPage === 1} onClick={() => setEnquiryPage(safeEnquiryPage - 1)}>←</button>
+                  {Array.from({ length: totalEnquiryPages }, (_, i) => i + 1).map((page) => (
+                    <button key={page} type="button" className={`page-btn ${page === safeEnquiryPage ? 'active' : ''}`} onClick={() => setEnquiryPage(page)}>
+                      {page}
+                    </button>
+                  ))}
+                  <button type="button" className="page-btn" disabled={safeEnquiryPage === totalEnquiryPages} onClick={() => setEnquiryPage(safeEnquiryPage + 1)}>→</button>
                 </div>
               </div>
             </section>

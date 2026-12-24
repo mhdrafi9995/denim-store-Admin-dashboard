@@ -234,16 +234,17 @@ export function toDbProduct(payload: ProductPayload) {
   const fabric = payload.fabric.trim();
   const sizeRatio = payload.sizeRatio.trim();
   const moq = payload.moq.trim();
-  const code = payload.code.trim().toUpperCase();
+  const code = (payload.code ?? '').trim().toUpperCase();
   const colorsText = (payload.colorsText ?? '').trim() || hexListToDbText(payload.colors);
-  const stock = parseStockInt2(payload.stock);
+  const hasStockInput =
+    payload.stock !== '' && payload.stock !== null && payload.stock !== undefined;
+  const stock = hasStockInput ? parseStockInt2(payload.stock) : 0;
 
   if (!brand) throw new Error('Brand is required.');
   if (!fit) throw new Error('Fit is required.');
   if (!fabric) throw new Error('Fabric is required.');
   if (!sizeRatio) throw new Error('Size Ratio is required.');
   if (!moq) throw new Error('MOQ is required.');
-  if (!code) throw new Error('Product Code is required.');
   if (!colorsText) throw new Error('Select at least one Color.');
   if (stock === null) throw new Error(`Stock must be an integer between 0 and ${INT2_MAX}.`);
 

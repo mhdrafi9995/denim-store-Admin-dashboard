@@ -1698,6 +1698,7 @@ svg {
   padding: 12px;
   text-align: center;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   cursor: pointer;
@@ -2497,10 +2498,6 @@ svg {
 }
 
 /* ---------- Storage Upload Progress Bar ---------- */
-.upload-dropzone {
-  flex-direction: column;
-}
-
 .upload-progress-wrap {
   width: 100%;
   margin-top: 10px;

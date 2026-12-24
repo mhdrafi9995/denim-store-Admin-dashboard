@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, FormEvent } from 'react';
 import { ChevronDown, Save } from 'lucide-react';
 import {
-  INT2_MAX,
   SWATCH_OPTIONS,
   validateImageFile,
   type Product,
@@ -44,9 +43,9 @@ export default function AddProductDrawer({
   const [fabric, setFabric] = useState('NON LYCRA');
   const [sizeRatio, setSizeRatio] = useState('28 - 36');
   const [moq, setMoq] = useState('1 SET');
-  const [code, setCode] = useState('');
   const [selectedColors, setSelectedColors] = useState<string[]>(SWATCH_OPTIONS.map((s) => s.hex));
-  const [stock, setStock] = useState('');
+  const [rating, setRating] = useState('5.0');
+  const [statusLabel, setStatusLabel] = useState<'Active' | 'Low Stock' | 'Draft'>('Active');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [fileLabel, setFileLabel] = useState('');
@@ -65,9 +64,15 @@ export default function AddProductDrawer({
       setFabric(editingProduct.fabric);
       setSizeRatio(editingProduct.sizeRatio);
       setMoq(editingProduct.moq);
-      setCode(editingProduct.code);
       setSelectedColors(editingProduct.colors.length ? editingProduct.colors : SWATCH_OPTIONS.map((s) => s.hex));
-      setStock(String(editingProduct.stock));
+      setRating('5.0');
+      setStatusLabel(
+        editingProduct.stock <= 0
+          ? 'Draft'
+          : editingProduct.status === 'Low Stock'
+            ? 'Low Stock'
+            : 'Active'
+      );
       setPreviewUrl(editingProduct.imageUrl);
       setFileLabel(editingProduct.imagePath ? editingProduct.imagePath.split('/').pop() || 'product.jpg' : '');
     } else {
@@ -76,9 +81,9 @@ export default function AddProductDrawer({
       setFabric('NON LYCRA');
       setSizeRatio('28 - 36');
       setMoq('1 SET');
-      setCode('');
       setSelectedColors(SWATCH_OPTIONS.map((s) => s.hex));
-      setStock('');
+      setRating('5.0');
+      setStatusLabel('Active');
       setPreviewUrl(null);
       setFileLabel('');
     }
@@ -135,10 +140,11 @@ export default function AddProductDrawer({
         fabric,
         sizeRatio,
         moq,
-        code: code.trim().toUpperCase(),
+        // Preserve existing Code & Stock on Edit; on Add default Code='' and Stock=0
+        code: editingProduct ? editingProduct.code : '',
         colors: selectedColors,
         colorsText,
-        stock,
+        stock: editingProduct ? editingProduct.stock : 0,
         removeImage: removeExisting,
       },
       editingProduct ? editingProduct.id : null,
@@ -300,12 +306,7 @@ export default function AddProductDrawer({
               </div>
 
               <div>
-                <label htmlFor="code" className="form-label">Product Code <span className="req-star">*</span></label>
-                <input id="code" type="text" required value={code} onChange={(e) => setCode(e.target.value)} className="form-input form-input-upper" placeholder="KLA1" />
-              </div>
-
-              <div>
-                <label className="form-label">Colors</label>
+                <label className="form-label">Colours</label>
                 <div className="swatches-row">
                   {SWATCH_OPTIONS.map((sw) => {
                     const isSelected = selectedColors.some((c) => c.toUpperCase() === sw.hex.toUpperCase());
@@ -325,34 +326,47 @@ export default function AddProductDrawer({
 
               <div className="form-row-2">
                 <div>
-                  <label htmlFor="stock" className="form-label">Stock Quantity <span className="req-star">*</span></label>
-                  <input id="stock" type="number" min={0} max={INT2_MAX} required value={stock} onChange={(e) => setStock(e.target.value)} className="form-input" placeholder="250" />
+                  <label htmlFor="rating" className="form-label">Rating</label>
+                  <div className="field-rel">
+                    <span className="field-star-icon">★</span>
+                    <select
+                      id="rating"
+                      className="form-input form-select form-input-icon-left"
+                      value={rating}
+                      onChange={(e) => setRating(e.target.value)}
+                    >
+                      <option value="5.0">5.0</option>
+                      <option value="4.9">4.9</option>
+                      <option value="4.8">4.8</option>
+                      <option value="4.5">4.5</option>
+                      <option value="4.0">4.0</option>
+                    </select>
+                    <ChevronDown className="select-chevron" />
+                  </div>
                 </div>
                 <div>
-                  <label className="form-label">Status (auto)</label>
-                  <div className="form-input" style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#f8fafc', color: '#475569' }}>
+                  <label htmlFor="status" className="form-label">Status</label>
+                  <div className="field-rel">
                     <span
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: 9999,
-                        background:
-                          Number(stock) <= 0
-                            ? '#94a3b8'
-                            : Number(stock) <= 300
-                              ? '#f59e0b'
-                              : '#10b981',
-                      }}
+                      className={`status-dot-indicator ${
+                        statusLabel === 'Low Stock'
+                          ? 'status-dot-low'
+                          : statusLabel === 'Draft'
+                            ? 'status-dot-draft'
+                            : ''
+                      }`}
                     />
-                    <span>
-                      {stock === ''
-                        ? 'From Stock'
-                        : Number(stock) <= 0
-                          ? 'Out of Stock'
-                          : Number(stock) <= 300
-                            ? 'Low Stock'
-                            : 'Active'}
-                    </span>
+                    <select
+                      id="status"
+                      className="form-input form-select form-input-icon-left"
+                      value={statusLabel}
+                      onChange={(e) => setStatusLabel(e.target.value as 'Active' | 'Low Stock' | 'Draft')}
+                    >
+                      <option value="Active">Active</option>
+                      <option value="Low Stock">Low Stock</option>
+                      <option value="Draft">Draft</option>
+                    </select>
+                    <ChevronDown className="select-chevron" />
                   </div>
                 </div>
               </div>

@@ -282,14 +282,15 @@ window.SupabaseService = (() => {
     const moq = String(payload.moq ?? '').trim();
     const code = String(payload.code ?? '').trim().toUpperCase();
     const colorsText = String(payload.colorsText ?? '').trim() || hexListToDbText(payload.colors);
-    const stock = parseStockInt2(payload.stock);
+    const hasStockInput =
+      payload.stock !== '' && payload.stock !== null && payload.stock !== undefined;
+    const stock = hasStockInput ? parseStockInt2(payload.stock) : 0;
 
     if (!brand) throw new Error('Brand is required.');
     if (!fit) throw new Error('Fit is required.');
     if (!fabric) throw new Error('Fabric is required.');
     if (!sizeRatio) throw new Error('Size Ratio is required.');
     if (!moq) throw new Error('MOQ is required.');
-    if (!code) throw new Error('Product Code is required.');
     if (!colorsText) throw new Error('Select at least one Color.');
     if (stock === null) throw new Error(`Stock must be an integer between 0 and ${INT2_MAX}.`);
 
@@ -387,6 +388,13 @@ window.SupabaseService = (() => {
       };
     }
 
+    if (code === 'PGRST116') {
+      return {
+        kind: 'rls_blocked',
+        message: 'No matching row returned (check Admin UPDATE/SELECT RLS policy on this table).',
+      };
+    }
+
     return {
       kind: 'error',
       message: error?.message || 'Unexpected Supabase error.',
@@ -447,9 +455,9 @@ window.SupabaseService = (() => {
       throw err;
     }
 
-    // Double-check JWT validity directly with Supabase Auth before Storage/DB writes
+    // Double-check JWT validity directly with Supabase Auth before Storage/DB access
     const { data: userData, error: userErr } = await sb.auth.getUser(session.access_token);
-    if (userErr || !userData?.user) {
+    if (userErr || !userData?.user?.id) {
       const err = new Error('Authentication check failed. Please sign out and sign in again.');
       err.status = 401;
       throw err;
@@ -457,10 +465,17 @@ window.SupabaseService = (() => {
 
     const info = await getActiveRoleInfo();
     if (info.appRole !== 'admin') {
-      const err = new Error(`Access denied: role "${info.appRole}" cannot modify products or images.`);
+      const err = new Error(`Access denied: role "${info.appRole}" cannot access Admin resources.`);
       err.status = 403;
       throw err;
     }
+
+    return {
+      userId: userData.user.id,
+      email: userData.user.email || info.email || '',
+      role: 'authenticated',
+      appRole: info.appRole,
+    };
   }
 
   async function fetchProducts() {
@@ -635,8 +650,144 @@ window.SupabaseService = (() => {
     return true;
   }
 
+  /* ---------- Live Enquiries Management (public.enquiries) ---------- */
+  const ENQUIRIES_TABLE = 'enquiries';
+  const ENQUIRY_STATUSES = ['New', 'Contacted', 'Converted', 'Cancelled'];
+  const ENQUIRY_SELECT_COLUMNS =
+    'id, shop_name, mobile, location, category, requirement, status, created_at';
+
+  function normalizeEnquiryStatus(raw) {
+    const val = String(raw ?? '').trim().toLowerCase();
+    if (val === 'contacted') return 'Contacted';
+    if (val === 'converted') return 'Converted';
+    if (val === 'cancelled' || val === 'canceled') return 'Cancelled';
+    return 'New';
+  }
+
+  function fromDbEnquiry(row) {
+    return {
+      id: row.id,
+      shopName: String(row.shop_name ?? '').trim(),
+      mobile: String(row.mobile ?? '').trim(),
+      location: String(row.location ?? '').trim(),
+      category: String(row.category ?? '').trim(),
+      requirement: String(row.requirement ?? '').trim(),
+      status: normalizeEnquiryStatus(row.status),
+      createdAt: row.created_at ?? null,
+    };
+  }
+
+  async function fetchEnquiries() {
+    if (!bridge || !bridge.isConfigured()) {
+      return { ok: false, message: 'Supabase not configured.', enquiries: [] };
+    }
+
+    try {
+      const adminUser = await requireAdminClient();
+      const sb = getClient();
+      const { data, error, status, count } = await sb
+        .from(ENQUIRIES_TABLE)
+        .select(ENQUIRY_SELECT_COLUMNS, { count: 'exact' })
+        .order('created_at', { ascending: false });
+
+      console.info(
+        `[Supabase] Verified Admin UID="${adminUser.userId}" (${adminUser.appRole}) | GET "public.${ENQUIRIES_TABLE}" ->`,
+        { status, count: count ?? data?.length ?? 0, error }
+      );
+
+      if (error) {
+        const info = classifyError(error);
+        console.warn('[Supabase] Enquiries list error:', error?.message || error);
+        return { ok: false, message: `${error.code ? `${error.code}: ` : ''}${info.message}`, enquiries: [] };
+      }
+
+      return {
+        ok: true,
+        role: adminUser.role,
+        appRole: adminUser.appRole,
+        userId: adminUser.userId,
+        status,
+        enquiries: (data || []).map(fromDbEnquiry),
+      };
+    } catch (err) {
+      const info = classifyError(err);
+      console.warn('[Supabase] Enquiries auth/fetch error:', err?.message || err);
+      return { ok: false, message: info.message, enquiries: [] };
+    }
+  }
+
+  async function updateEnquiryStatus(id, nextStatus) {
+    const cleanStatus = String(nextStatus || '').trim();
+    if (!ENQUIRY_STATUSES.includes(cleanStatus)) {
+      throw new Error(`Invalid status "${cleanStatus}". Allowed: ${ENQUIRY_STATUSES.join(', ')}.`);
+    }
+
+    await requireAdminClient();
+    const sb = getClient();
+    const { data, error } = await sb
+      .from(ENQUIRIES_TABLE)
+      .update({ status: cleanStatus })
+      .eq('id', id)
+      .select(ENQUIRY_SELECT_COLUMNS)
+      .single();
+
+    if (error) {
+      console.error('[Supabase] Enquiry status update failed:', error);
+      throw error;
+    }
+
+    return fromDbEnquiry(data);
+  }
+
+  async function fetchEnquiryStats() {
+    if (!bridge || !bridge.isConfigured()) {
+      return { ok: false, total: null, newCount: null, message: 'Supabase not configured.' };
+    }
+
+    try {
+      const sb = getClient();
+      const [totalRes, newRes] = await Promise.all([
+        sb.from(ENQUIRIES_TABLE).select('*', { count: 'exact', head: true }),
+        sb.from(ENQUIRIES_TABLE).select('*', { count: 'exact', head: true }).eq('status', 'New'),
+      ]);
+
+      if (totalRes.error || newRes.error) {
+        const err = totalRes.error || newRes.error;
+        console.warn('[Supabase] Enquiries count error:', err?.message || err);
+        return { ok: false, total: null, newCount: null, message: err?.message || 'Unable to load enquiries.' };
+      }
+
+      return {
+        ok: true,
+        total: totalRes.count ?? 0,
+        newCount: newRes.count ?? 0,
+      };
+    } catch (err) {
+      console.warn('[Supabase] Enquiries fetch error:', err?.message || err);
+      return { ok: false, total: null, newCount: null, message: err?.message || 'Unable to load enquiries.' };
+    }
+  }
+
+  function subscribeEnquiries(onChange) {
+    if (!bridge || !bridge.isConfigured() || typeof onChange !== 'function') return null;
+    try {
+      const sb = getClient();
+      return sb
+        .channel('enquiries-stats-live')
+        .on('postgres_changes', { event: '*', schema: 'public', table: ENQUIRIES_TABLE }, () => {
+          onChange();
+        })
+        .subscribe();
+    } catch (err) {
+      console.warn('[Supabase] Enquiries realtime subscribe warning:', err?.message || err);
+      return null;
+    }
+  }
+
   return {
     TABLE_NAME,
+    ENQUIRIES_TABLE,
+    ENQUIRY_STATUSES,
     STORAGE_BUCKET,
     INT2_MAX,
     MAX_IMAGE_BYTES,
@@ -646,6 +797,10 @@ window.SupabaseService = (() => {
     deleteProductImage,
     fetchProducts,
     fetchInStockProducts,
+    fetchEnquiries,
+    updateEnquiryStatus,
+    fetchEnquiryStats,
+    subscribeEnquiries,
     addProduct,
     updateProduct,
     updateStock,

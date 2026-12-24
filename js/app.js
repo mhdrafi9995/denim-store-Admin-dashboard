@@ -8,9 +8,13 @@
 
   const state = {
     products: [],
+    enquiries: [],
+    enquiriesSource: 'loading',
+    enquiriesError: '',
+    enquiriesPage: 1,
+    enquirySearchQuery: '',
     dataSource: 'loading', // 'supabase' once live Table loads
     dbRole: 'anon',
-    totalDisplayBase: 0,
     currentPage: 1,
     searchQuery: '',
     filterFit: 'All',
@@ -297,22 +301,19 @@
     const showTo = Math.min(startIdx + pageRows.length, filtered.length);
     paginationInfo.textContent = `Showing ${showFrom}–${showTo} of ${filtered.length} products`;
 
-    const displayPageCount = totalPages;
-
     let html = `
       <button type="button" data-page="${Math.max(1, state.currentPage - 1)}" ${state.currentPage === 1 ? 'disabled' : ''}
         class="page-btn" aria-label="Previous page">←</button>`;
 
-    for (let i = 1; i <= displayPageCount; i++) {
+    for (let i = 1; i <= totalPages; i++) {
       const isActive = i === state.currentPage;
-      const isDemoOnly = i > totalPages;
       html += `
-        <button type="button" data-page="${i}" data-demo="${isDemoOnly}"
+        <button type="button" data-page="${i}"
           class="page-btn ${isActive ? 'active' : ''}">${i}</button>`;
     }
 
     html += `
-      <button type="button" data-page="${Math.min(displayPageCount, state.currentPage + 1)}"
+      <button type="button" data-page="${Math.min(totalPages, state.currentPage + 1)}"
         class="page-btn" aria-label="Next page">→</button>`;
 
     paginationControls.innerHTML = html;
@@ -325,7 +326,6 @@
   /* ---------- KPI & Charts Refresh (Live from Supabase Table) ---------- */
   function updateKpisFromProducts() {
     const totalProductsCount = state.products.length;
-    const totalStockSum = state.products.reduce((acc, p) => acc + (Number(p.stock) || 0), 0);
     const ratedProducts = state.products.filter((p) => p.rating != null && !Number.isNaN(Number(p.rating)));
     const avgRatingVal = ratedProducts.length
       ? (ratedProducts.reduce((acc, p) => acc + Number(p.rating), 0) / ratedProducts.length).toFixed(1)
@@ -337,14 +337,7 @@
     document.getElementById('kpiTotalProducts').textContent = formatNumber(totalProductsCount);
     document.getElementById('kpiProductsTrend').textContent =
       state.dataSource === 'supabase' ? 'Live DB' : 'Connecting...';
-    document.getElementById('kpiTotalStock').textContent = formatNumber(totalStockSum);
-    document.getElementById('kpiStockTrend').textContent = lowStockCount
-      ? `${lowStockCount} Low`
-      : totalProductsCount
-        ? 'Healthy'
-        : '0 Pcs';
     document.getElementById('kpiAvgRating').textContent = avgRatingVal;
-    state.totalDisplayBase = totalProductsCount;
 
     const bellBadge = document.querySelector('#notificationBtn .bell-badge');
     if (bellBadge) {
@@ -376,17 +369,17 @@
   function showLoadingSkeletons() {
     state.isLoading = true;
 
-    // 1. KPI cards shimmer (Total Products, Total Stock, Avg Rating)
+    // 1. KPI cards shimmer (Total Products, Total Enquiries, New Enquiries, Avg Rating)
     const kpiProducts = document.getElementById('kpiTotalProducts');
     const kpiProductsTrend = document.getElementById('kpiProductsTrend');
-    const kpiStock = document.getElementById('kpiTotalStock');
-    const kpiStockTrend = document.getElementById('kpiStockTrend');
     const kpiRating = document.getElementById('kpiAvgRating');
+    const kpiTotalEnq = document.getElementById('kpiTotalEnquiries');
+    const kpiNewEnq = document.getElementById('kpiNewEnquiries');
 
     if (kpiProducts) kpiProducts.innerHTML = '<span class="shimmer-box shimmer-box-dark kpi-shimmer-val"></span>';
     if (kpiProductsTrend) kpiProductsTrend.innerHTML = '<span class="shimmer-box shimmer-box-dark kpi-shimmer-trend"></span>';
-    if (kpiStock) kpiStock.innerHTML = '<span class="shimmer-box kpi-shimmer-val"></span>';
-    if (kpiStockTrend) kpiStockTrend.innerHTML = '<span class="shimmer-box kpi-shimmer-trend"></span>';
+    if (kpiTotalEnq) kpiTotalEnq.innerHTML = '<span class="shimmer-box kpi-shimmer-val"></span>';
+    if (kpiNewEnq) kpiNewEnq.innerHTML = '<span class="shimmer-box kpi-shimmer-val"></span>';
     if (kpiRating) kpiRating.innerHTML = '<span class="shimmer-box" style="width:36px;height:18px;"></span>';
 
     // 2. Top Products shimmer rows (3 items)
@@ -576,7 +569,7 @@
     drawer.classList.add('is-open');
     backdrop.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
-    setTimeout(() => document.getElementById('productName')?.focus(), 120);
+    setTimeout(() => document.getElementById('brandName')?.focus(), 120);
   }
 
   function closeDrawer() {
@@ -602,14 +595,11 @@
     document.getElementById('formSubheading').textContent = 'Fill in the details to add a new product';
     document.getElementById('saveBtnLabel').textContent = 'Save Product';
     document.getElementById('brandName').value = 'Cross Country';
-    document.getElementById('productName').value = '';
     document.getElementById('productFit').value = 'Straight Fit';
     document.getElementById('productFabric').value = 'Non Lycra';
     document.getElementById('sizeRatio').value = '28-36';
     document.getElementById('productMoq').value = '5 Pcs';
-    document.getElementById('productCode').value = '';
     document.getElementById('productRating').value = '5.0';
-    document.getElementById('stockQty').value = '';
     document.getElementById('productStatus').value = 'Active';
     updateStatusDot();
     clearImagePreview();
@@ -619,16 +609,13 @@
   function populateFormForEdit(product) {
     document.getElementById('editingProductId').value = product.id;
     document.getElementById('formHeading').textContent = 'Edit Product';
-    document.getElementById('formSubheading').textContent = `Updating ${product.code} (ID: ${product.id})`;
+    document.getElementById('formSubheading').textContent = `Updating ${product.code || product.brand} (ID: ${product.id})`;
     document.getElementById('saveBtnLabel').textContent = 'Update Product';
     setSelectValueCaseInsensitive(document.getElementById('brandName'), product.brand);
-    document.getElementById('productName').value = product.name;
     setSelectValueCaseInsensitive(document.getElementById('productFit'), product.fit);
     setSelectValueCaseInsensitive(document.getElementById('productFabric'), product.fabric);
     document.getElementById('sizeRatio').value = product.sizeRatio;
     document.getElementById('productMoq').value = product.moq;
-    document.getElementById('productCode').value = product.code;
-    document.getElementById('stockQty').value = product.stock;
     setSelectValueCaseInsensitive(
       document.getElementById('productStatus'),
       product.stock <= 0 ? 'Draft' : product.status === 'Low Stock' ? 'Low Stock' : 'Active'
@@ -857,7 +844,7 @@
         dateRangeMenu.querySelectorAll('button').forEach((b) => b.classList.remove('is-active'));
         btn.classList.add('is-active');
         dateRangeMenu.classList.add('hidden');
-        updateKpisFromProducts(btn.dataset.range);
+        updateKpisFromProducts();
       });
     });
 
@@ -955,12 +942,7 @@
     document.getElementById('paginationControls')?.addEventListener('click', (e) => {
       const btn = e.target.closest('.page-btn');
       if (!btn || btn.disabled) return;
-      const page = Number(btn.dataset.page);
-      if (btn.dataset.demo === 'true') {
-        showToast(`Showing demo pagination page ${page} (add more products to populate).`, 'info');
-        return;
-      }
-      state.currentPage = page;
+      state.currentPage = Number(btn.dataset.page);
       renderTable();
     });
 
@@ -1032,10 +1014,11 @@
         fabric: document.getElementById('productFabric').value,
         sizeRatio: document.getElementById('sizeRatio').value.trim(),
         moq: document.getElementById('productMoq').value.trim(),
-        code: document.getElementById('productCode').value.trim().toUpperCase(),
+        // Preserve existing Code & Stock on Edit; on Add default Code='' and Stock=0
+        code: previousProduct ? previousProduct.code : '',
         colors: selectedColors,
         colorsText: colorsTextOverride,
-        stock: document.getElementById('stockQty').value,
+        stock: previousProduct ? previousProduct.stock : 0,
         removeImage: state.removeExistingImage,
       };
 
@@ -1058,7 +1041,7 @@
             previousProduct,
             onProgress
           );
-          showToast(`Updated "${updated.code}" in Supabase!`);
+          showToast(`Updated "${updated.code || updated.brand}" in Supabase!`);
         } else {
           const created = await window.SupabaseService.addProduct(
             payload,
@@ -1066,7 +1049,7 @@
             onProgress
           );
           state.currentPage = 1;
-          showToast(`Saved "${created.code}" (ID: ${created.id}) to Supabase!`);
+          showToast(`Saved "${created.code || created.brand}" (ID: ${created.id}) to Supabase!`);
         }
 
         succeeded = true;
@@ -1156,10 +1139,232 @@
     });
   }
 
+  /* ---------- Enquiry Management (Live from public.enquiries) ---------- */
+  const ENQUIRY_STATUSES = ['New', 'Contacted', 'Converted', 'Cancelled'];
+
+  function formatEnquiryDateTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+  }
+
+  function showEnquiriesSkeleton() {
+    const tbody = document.getElementById('enquiriesTableBody');
+    const emptyEl = document.getElementById('emptyEnquiriesState');
+    if (emptyEl) emptyEl.classList.add('hidden');
+    if (!tbody) return;
+    tbody.innerHTML = [1, 2, 3]
+      .map(
+        () => `
+        <tr aria-hidden="true">
+          <td><span class="shimmer-box" style="width:118px;height:13px;"></span></td>
+          <td><span class="shimmer-box" style="width:102px;height:13px;"></span></td>
+          <td><span class="shimmer-box" style="width:94px;height:13px;"></span></td>
+          <td><span class="shimmer-box" style="width:96px;height:13px;"></span></td>
+          <td><span class="shimmer-box" style="width:112px;height:13px;"></span></td>
+          <td><span class="shimmer-box" style="width:108px;height:13px;"></span></td>
+          <td><span class="shimmer-box shimmer-pill" style="width:94px;height:24px;"></span></td>
+        </tr>`
+      )
+      .join('');
+  }
+
+  function syncEnquiryKpisFromState() {
+    const totalEl = document.getElementById('kpiTotalEnquiries');
+    const newEl = document.getElementById('kpiNewEnquiries');
+    if (totalEl) totalEl.textContent = formatNumber(state.enquiries.length);
+    if (newEl) {
+      const newCount = state.enquiries.filter((e) => e.status === 'New').length;
+      newEl.textContent = formatNumber(newCount);
+    }
+  }
+
+  function getFilteredEnquiries() {
+    const q = state.enquirySearchQuery.trim().toLowerCase();
+    const qDigits = q.replace(/\D/g, '');
+    return state.enquiries.filter((enq) => {
+      if (!q) return true;
+      const shopMatch = String(enq.shopName || '').toLowerCase().includes(q);
+      const phoneRaw = String(enq.mobile || '').toLowerCase();
+      const phoneDigits = phoneRaw.replace(/\D/g, '');
+      const phoneMatch = phoneRaw.includes(q) || (qDigits.length > 0 && phoneDigits.includes(qDigits));
+      return shopMatch || phoneMatch;
+    });
+  }
+
+  function renderEnquiriesTable() {
+    const tbody = document.getElementById('enquiriesTableBody');
+    const emptyEl = document.getElementById('emptyEnquiriesState');
+    const infoEl = document.getElementById('enquiriesPaginationInfo');
+    const controlsEl = document.getElementById('enquiriesPaginationControls');
+    if (!tbody || !emptyEl || !infoEl || !controlsEl) return;
+
+    const filtered = getFilteredEnquiries();
+    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    if (state.enquiriesPage > totalPages) state.enquiriesPage = totalPages;
+
+    const startIdx = (state.enquiriesPage - 1) * PAGE_SIZE;
+    const rows = filtered.slice(startIdx, startIdx + PAGE_SIZE);
+
+    if (filtered.length === 0) {
+      tbody.innerHTML = '';
+      emptyEl.classList.remove('hidden');
+      const titleEl = emptyEl.querySelector('.empty-title');
+      const subEl = emptyEl.querySelector('.empty-sub');
+      if (state.enquiriesSource === 'error') {
+        if (titleEl) titleEl.textContent = 'Unable to load enquiries from Supabase';
+        if (subEl) {
+          subEl.textContent =
+            state.enquiriesError ||
+            'Check RLS SELECT policy on public.enquiries (run supabase/enquiries-rls.sql).';
+        }
+      } else if (state.enquirySearchQuery.trim()) {
+        if (titleEl) titleEl.textContent = 'No matching enquiries';
+        if (subEl) subEl.textContent = 'Try searching another shop name or phone number.';
+      } else {
+        if (titleEl) titleEl.textContent = '0 enquiries returned from public.enquiries';
+        if (subEl) {
+          subEl.textContent =
+            'If records exist in Supabase Table Editor, run supabase/enquiries-rls.sql so Admin can SELECT them.';
+        }
+      }
+      infoEl.textContent = 'Showing 0 enquiries';
+      controlsEl.innerHTML = '';
+      return;
+    }
+
+    emptyEl.classList.add('hidden');
+
+    tbody.innerHTML = rows
+      .map((enq) => {
+        const cleanDigits = String(enq.mobile || '').replace(/\D/g, '');
+        const waNumber = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
+        const phoneHtml = enq.mobile
+          ? `<a href="https://wa.me/${escapeHtml(waNumber)}" target="_blank" rel="noopener noreferrer" style="color:#1e3a5f;font-weight:600;white-space:nowrap;">${escapeHtml(enq.mobile)}</a>`
+          : '—';
+
+        const reqDisplay = enq.requirement || '—';
+
+        const statusOptions = ENQUIRY_STATUSES.map(
+          (st) => `<option value="${st}" ${enq.status === st ? 'selected' : ''}>${st}</option>`
+        ).join('');
+
+        return `
+        <tr data-enquiry-id="${escapeHtml(enq.id)}">
+          <td class="brand-cell">${escapeHtml(enq.shopName || '—')}</td>
+          <td>${phoneHtml}</td>
+          <td>${escapeHtml(enq.location || '—')}</td>
+          <td>${escapeHtml(enq.category || '—')}</td>
+          <td>${escapeHtml(reqDisplay)}</td>
+          <td style="white-space:nowrap;">${escapeHtml(formatEnquiryDateTime(enq.createdAt))}</td>
+          <td>
+            <select class="form-input form-select enquiry-status-select" data-id="${escapeHtml(enq.id)}" aria-label="Update status for ${escapeHtml(enq.shopName || 'enquiry')}" style="min-width:118px;padding:4px 26px 4px 8px;height:30px;font-size:12px;">
+              ${statusOptions}
+            </select>
+          </td>
+        </tr>`;
+      })
+      .join('');
+
+    const showFrom = startIdx + 1;
+    const showTo = Math.min(startIdx + rows.length, filtered.length);
+    infoEl.textContent = `Showing ${showFrom}–${showTo} of ${filtered.length} enquiries`;
+
+    let html = `
+      <button type="button" data-page="${Math.max(1, state.enquiriesPage - 1)}" ${state.enquiriesPage === 1 ? 'disabled' : ''}
+        class="page-btn" aria-label="Previous enquiries page">←</button>`;
+    for (let i = 1; i <= totalPages; i++) {
+      html += `
+        <button type="button" data-page="${i}"
+          class="page-btn ${i === state.enquiriesPage ? 'active' : ''}">${i}</button>`;
+    }
+    html += `
+      <button type="button" data-page="${Math.min(totalPages, state.enquiriesPage + 1)}" ${state.enquiriesPage === totalPages ? 'disabled' : ''}
+        class="page-btn" aria-label="Next enquiries page">→</button>`;
+    controlsEl.innerHTML = html;
+  }
+
+  async function loadEnquiries(showSkeleton = false) {
+    const totalEl = document.getElementById('kpiTotalEnquiries');
+    const newEl = document.getElementById('kpiNewEnquiries');
+    if (!window.SupabaseService?.fetchEnquiries) return;
+
+    if (showSkeleton) showEnquiriesSkeleton();
+
+    const res = await window.SupabaseService.fetchEnquiries();
+    if (res.ok) {
+      state.enquiriesSource = 'supabase';
+      state.enquiriesError = '';
+      state.enquiries = res.enquiries;
+      syncEnquiryKpisFromState();
+      renderEnquiriesTable();
+    } else {
+      state.enquiriesSource = 'error';
+      state.enquiriesError = res.message || 'Unknown error while fetching public.enquiries.';
+      state.enquiries = [];
+      if (totalEl) totalEl.textContent = '—';
+      if (newEl) newEl.textContent = '—';
+      showToast(`Enquiries error: ${state.enquiriesError}`, 'error');
+      renderEnquiriesTable();
+    }
+  }
+
+  function bindEnquiryEvents() {
+    document.getElementById('enquirySearchInput')?.addEventListener('input', (e) => {
+      state.enquirySearchQuery = e.target.value;
+      state.enquiriesPage = 1;
+      renderEnquiriesTable();
+    });
+
+    document.getElementById('refreshEnquiriesBtn')?.addEventListener('click', () => {
+      loadEnquiries(true);
+    });
+
+    document.getElementById('enquiriesPaginationControls')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.page-btn');
+      if (!btn || btn.disabled) return;
+      state.enquiriesPage = Number(btn.dataset.page);
+      renderEnquiriesTable();
+    });
+
+    document.getElementById('enquiriesTableBody')?.addEventListener('change', async (e) => {
+      const select = e.target.closest('.enquiry-status-select');
+      if (!select) return;
+
+      const enqId = select.dataset.id;
+      const nextStatus = select.value;
+      const target = state.enquiries.find((item) => String(item.id) === String(enqId));
+      const prevStatus = target?.status || 'New';
+
+      select.disabled = true;
+      try {
+        const updated = await window.SupabaseService.updateEnquiryStatus(enqId, nextStatus);
+        if (target) target.status = updated.status;
+        syncEnquiryKpisFromState();
+        showToast(`Enquiry status updated to "${updated.status}".`);
+      } catch (err) {
+        select.value = prevStatus;
+        const info = window.SupabaseService.classifyError(err);
+        showToast(info.message, 'error');
+      } finally {
+        select.disabled = false;
+      }
+    });
+  }
+
   /* ---------- Init ---------- */
   document.addEventListener('DOMContentLoaded', async () => {
     // Show shimmer skeleton immediately before auth check & Supabase fetch
     showLoadingSkeletons();
+    showEnquiriesSkeleton();
 
     // Enforce verified Supabase Auth + Admin role before fetching protected stock data
     if (window.CrossCountryAuth?.verifyAdminSession) {
@@ -1169,9 +1374,14 @@
     applyActiveUserProfile();
     window.DenimCharts?.init();
     bindEvents();
+    bindEnquiryEvents();
     if (window.lucide) {
       window.lucide.createIcons();
     }
     loadProductsFromSupabase(false, true);
+    loadEnquiries(false);
+    window.SupabaseService?.subscribeEnquiries?.(() => {
+      loadEnquiries(false);
+    });
   });
 })();
