@@ -9,6 +9,6 @@ window.APP_CONFIG = {
   SUPABASE_URL: 'https://your-project-ref.supabase.co',
   SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_your_public_key_here',
   PRODUCTS_TABLE: 'Table',
-  STORAGE_BUCKET: 'product-images',
+  STORAGE_BUCKET: 'PRODUCT PHOTOS',
   LOW_STOCK_THRESHOLD: 300,
 };

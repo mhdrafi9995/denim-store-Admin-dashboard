@@ -366,7 +366,7 @@
                       <option value="All">All Status</option>
                       <option value="Active">Active</option>
                       <option value="Low Stock">Low Stock</option>
-                      <option value="Draft">Draft</option>
+                      <option value="Out of Stock">Out of Stock</option>
                     </select>
                   </div>
                   <div class="filter-actions">
@@ -480,9 +480,15 @@
                 <img id="uploadPreviewImg" src="" alt="Product preview" class="upload-preview-img" />
                 <div class="user-meta">
                   <div id="uploadFileName" class="upload-file-name">image.png</div>
-                  <div class="upload-ready">Ready to upload</div>
+                  <div id="uploadStatusText" class="upload-ready">Ready to upload</div>
                   <button type="button" id="removeUploadBtn" class="upload-remove-btn">Remove image</button>
                 </div>
+              </div>
+              <div id="uploadProgressWrap" class="upload-progress-wrap hidden" aria-live="polite">
+                <div class="upload-progress-track">
+                  <div id="uploadProgressBar" class="upload-progress-bar" style="width:0%;"></div>
+                </div>
+                <div id="uploadProgressLabel" class="upload-progress-label">Uploading... 0%</div>
               </div>
             </div>
           </div>
@@ -657,6 +663,31 @@
         <div class="modal-footer">
           <button type="button" id="modalEditBtn" class="btn-navy">Edit Product</button>
           <button type="button" id="modalCloseFooterBtn" class="btn-cancel">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== DELETE CONFIRMATION MODAL ==================== -->
+  <div id="deleteModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
+    <div class="modal-card delete-modal-card">
+      <div class="delete-modal-body">
+        <div class="delete-icon-circle" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
+            <path d="M12 9v4"/>
+            <path d="M12 17h.01"/>
+          </svg>
+        </div>
+        <h3 id="deleteModalTitle" class="delete-modal-title">Delete Product?</h3>
+        <p class="delete-modal-text">
+          Are you sure you want to delete <strong id="deleteProductLabel">this product</strong>?
+          <br />
+          <span>This action cannot be undone.</span>
+        </p>
+        <div class="delete-modal-actions">
+          <button type="button" id="confirmDeleteYesBtn" class="btn-danger">Yes, Delete</button>
+          <button type="button" id="cancelDeleteNoBtn" class="btn-cancel">No, Cancel</button>
         </div>
       </div>
     </div>

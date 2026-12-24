@@ -18,7 +18,9 @@
     selectedIds: new Set(),
     uploadedImageData: null,
     uploadedImageFile: null,
+    removeExistingImage: false,
     activeModalProductId: null,
+    pendingDeleteProduct: null,
     isSaving: false,
   };
 
@@ -55,11 +57,14 @@
   }
 
   function getStatusBadge(status) {
+    if (status === 'Out of Stock') {
+      return '<span class="status-badge status-draft">Out of Stock</span>';
+    }
     if (status === 'Low Stock') {
       return '<span class="status-badge status-low">Low Stock</span>';
     }
     if (status === 'Inactive' || status === 'Draft' || status === false) {
-      return `<span class="status-badge status-draft">${status === false ? 'Inactive' : escapeHtml(status)}</span>`;
+      return `<span class="status-badge status-draft">${status === false ? 'Out of Stock' : escapeHtml(status)}</span>`;
     }
     return '<span class="status-badge status-active">Active</span>';
   }
@@ -126,7 +131,7 @@
         <div class="top-product-row">
           <span class="top-rank">${idx + 1}</span>
           <div class="thumb-box">
-            <img src="${item.image}" alt="${escapeHtml(item.name)}" class="product-thumb-img" onerror="this.src='${fallbackThumb}'" />
+            <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" class="product-thumb-img" onerror="this.src='${fallbackThumb}'" />
           </div>
           <div class="top-product-name">${escapeHtml(item.brand)}\n${escapeHtml(item.fit)}</div>
           <div class="top-product-stats">
@@ -254,7 +259,7 @@
           <td>
             <div class="prod-cell">
               <div class="thumb-box thumb-box-sm">
-                <img src="${p.image}" alt="${escapeHtml(p.name)}" class="product-thumb-img" onerror="this.src='${fallbackThumb}'" />
+                <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" class="product-thumb-img" onerror="this.src='${fallbackThumb}'" />
               </div>
               <div class="prod-cell-name">${formatTwoLineName(p.name)}</div>
             </div>
@@ -367,14 +372,160 @@
     });
   }
 
+  /* ---------- Shimmer Skeleton Loading State ---------- */
+  function showLoadingSkeletons() {
+    state.isLoading = true;
+
+    // 1. KPI cards shimmer (Total Products, Total Stock, Avg Rating)
+    const kpiProducts = document.getElementById('kpiTotalProducts');
+    const kpiProductsTrend = document.getElementById('kpiProductsTrend');
+    const kpiStock = document.getElementById('kpiTotalStock');
+    const kpiStockTrend = document.getElementById('kpiStockTrend');
+    const kpiRating = document.getElementById('kpiAvgRating');
+
+    if (kpiProducts) kpiProducts.innerHTML = '<span class="shimmer-box shimmer-box-dark kpi-shimmer-val"></span>';
+    if (kpiProductsTrend) kpiProductsTrend.innerHTML = '<span class="shimmer-box shimmer-box-dark kpi-shimmer-trend"></span>';
+    if (kpiStock) kpiStock.innerHTML = '<span class="shimmer-box kpi-shimmer-val"></span>';
+    if (kpiStockTrend) kpiStockTrend.innerHTML = '<span class="shimmer-box kpi-shimmer-trend"></span>';
+    if (kpiRating) kpiRating.innerHTML = '<span class="shimmer-box" style="width:36px;height:18px;"></span>';
+
+    // 2. Top Products shimmer rows (3 items)
+    const topEl = document.getElementById('topProductsList');
+    if (topEl) {
+      topEl.innerHTML = [1, 2, 3]
+        .map(
+          () => `
+          <div class="top-shimmer-row" aria-hidden="true">
+            <span class="shimmer-box" style="width:12px;height:12px;"></span>
+            <span class="shimmer-box" style="width:40px;height:40px;border-radius:8px;flex-shrink:0;"></span>
+            <div class="top-shimmer-lines">
+              <span class="shimmer-box" style="width:82%;height:11px;"></span>
+              <span class="shimmer-box" style="width:54%;height:10px;"></span>
+            </div>
+            <div class="top-shimmer-stats">
+              <span class="shimmer-box" style="width:46px;height:11px;"></span>
+              <span class="shimmer-box" style="width:32px;height:9px;"></span>
+            </div>
+          </div>`
+        )
+        .join('');
+    }
+
+    // 3. Stock by Color donut + legend shimmer
+    const donutWrap = document.querySelector('.donut-wrap');
+    if (donutWrap && !donutWrap.querySelector('.donut-shimmer-overlay')) {
+      const overlay = document.createElement('div');
+      overlay.className = 'donut-shimmer-overlay';
+      overlay.setAttribute('aria-hidden', 'true');
+      overlay.innerHTML = '<div class="shimmer-box donut-shimmer-ring"></div>';
+      donutWrap.appendChild(overlay);
+    }
+
+    const legendEl = document.getElementById('colorLegendList');
+    if (legendEl) {
+      legendEl.innerHTML = [74, 88, 62, 68, 56]
+        .map(
+          (w) => `
+          <li class="color-legend-item" aria-hidden="true">
+            <span class="color-legend-left">
+              <span class="shimmer-box shimmer-circle" style="width:8px;height:8px;"></span>
+              <span class="shimmer-box" style="width:${w}px;height:10px;"></span>
+            </span>
+            <span class="shimmer-box" style="width:26px;height:10px;"></span>
+          </li>`
+        )
+        .join('');
+    }
+
+    // 4. Products Management table shimmer rows (5 rows)
+    const tbody = document.getElementById('productsTableBody');
+    const emptyState = document.getElementById('emptyTableState');
+    const paginationInfo = document.getElementById('paginationInfo');
+    const paginationControls = document.getElementById('paginationControls');
+    const selectAllCheckbox = document.getElementById('selectAllCheckbox');
+
+    if (emptyState) emptyState.classList.add('hidden');
+    if (selectAllCheckbox) selectAllCheckbox.checked = false;
+    if (paginationInfo) {
+      paginationInfo.innerHTML = '<span class="shimmer-box" style="width:148px;height:11px;"></span>';
+    }
+    if (paginationControls) {
+      paginationControls.innerHTML = [1, 2, 3]
+        .map(() => '<span class="shimmer-box" style="width:26px;height:26px;border-radius:7px;"></span>')
+        .join('');
+    }
+
+    if (tbody) {
+      tbody.innerHTML = [1, 2, 3, 4, 5]
+        .map(
+          (i) => `
+          <tr class="skeleton-row" aria-hidden="true">
+            <td><span class="shimmer-box" style="width:14px;height:14px;border-radius:4px;"></span></td>
+            <td>
+              <div class="prod-cell">
+                <span class="shimmer-box" style="width:34px;height:34px;border-radius:8px;flex-shrink:0;"></span>
+                <div style="display:flex;flex-direction:column;gap:5px;">
+                  <span class="shimmer-box" style="width:${96 + (i % 2) * 18}px;height:10px;"></span>
+                  <span class="shimmer-box" style="width:${64 + (i % 3) * 10}px;height:9px;"></span>
+                </div>
+              </div>
+            </td>
+            <td><span class="shimmer-box" style="width:54px;height:10px;"></span></td>
+            <td><span class="shimmer-box" style="width:58px;height:10px;"></span></td>
+            <td><span class="shimmer-box" style="width:54px;height:10px;"></span></td>
+            <td><span class="shimmer-box" style="width:42px;height:10px;"></span></td>
+            <td><span class="shimmer-box" style="width:36px;height:10px;"></span></td>
+            <td><span class="shimmer-box" style="width:40px;height:10px;"></span></td>
+            <td>
+              <span class="skeleton-dots">
+                <span class="shimmer-box shimmer-circle" style="width:9px;height:9px;"></span>
+                <span class="shimmer-box shimmer-circle" style="width:9px;height:9px;"></span>
+                <span class="shimmer-box shimmer-circle" style="width:9px;height:9px;"></span>
+                <span class="shimmer-box shimmer-circle" style="width:9px;height:9px;"></span>
+              </span>
+            </td>
+            <td><span class="shimmer-box" style="width:34px;height:11px;"></span></td>
+            <td><span class="shimmer-box" style="width:20px;height:10px;"></span></td>
+            <td><span class="shimmer-box shimmer-pill" style="width:48px;height:19px;"></span></td>
+            <td>
+              <span class="skeleton-actions">
+                <span class="shimmer-box" style="width:18px;height:18px;border-radius:5px;"></span>
+                <span class="shimmer-box" style="width:18px;height:18px;border-radius:5px;"></span>
+                <span class="shimmer-box" style="width:18px;height:18px;border-radius:5px;"></span>
+              </span>
+            </td>
+          </tr>`
+        )
+        .join('');
+    }
+  }
+
+  function hideLoadingSkeletons() {
+    state.isLoading = false;
+    document.querySelector('.donut-shimmer-overlay')?.remove();
+    const tbody = document.getElementById('productsTableBody');
+    if (tbody) {
+      tbody.classList.remove('shimmer-reveal');
+      void tbody.offsetWidth;
+      tbody.classList.add('shimmer-reveal');
+    }
+  }
+
   /* ---------- Load Products From Supabase public."Table" (NO Demo Fallback) ---------- */
-  async function loadProductsFromSupabase(showSuccessToast = false) {
+  async function loadProductsFromSupabase(showSuccessToast = false, showSkeleton = true) {
     if (!window.SupabaseService || !window.SupabaseService.isConfigured()) {
+      hideLoadingSkeletons();
       showToast('Supabase configuration is missing in js/config.js.', 'error');
       return;
     }
 
+    if (showSkeleton) {
+      showLoadingSkeletons();
+    }
+
     const res = await window.SupabaseService.fetchProducts();
+    hideLoadingSkeletons();
+
     if (res.ok) {
       state.dataSource = 'supabase';
       state.dbRole = res.role || 'anon';
@@ -480,7 +631,7 @@
     document.getElementById('stockQty').value = product.stock;
     setSelectValueCaseInsensitive(
       document.getElementById('productStatus'),
-      product.statusBool === false ? 'Draft' : 'Active'
+      product.stock <= 0 ? 'Draft' : product.status === 'Low Stock' ? 'Low Stock' : 'Active'
     );
     updateStatusDot();
 
@@ -490,33 +641,83 @@
       btn.classList.toggle('selected', matched);
     });
 
-    if (product.image) {
-      state.uploadedImageData = product.image;
+    state.uploadedImageFile = null;
+    state.removeExistingImage = false;
+    setUploadProgress(null);
+
+    if (product.imageUrl) {
+      state.uploadedImageData = product.imageUrl;
       document.getElementById('uploadPlaceholder').classList.add('hidden');
       document.getElementById('uploadPreviewWrap').classList.remove('hidden');
-      document.getElementById('uploadPreviewImg').src = product.image;
-      document.getElementById('uploadFileName').textContent = `${product.code.toLowerCase()}.png`;
+      document.getElementById('uploadPreviewImg').src = product.imageUrl;
+      const fileLabel = product.imagePath ? product.imagePath.split('/').pop() : `${product.code.toLowerCase()}.jpg`;
+      document.getElementById('uploadFileName').textContent = fileLabel;
+      const statusText = document.getElementById('uploadStatusText');
+      if (statusText) {
+        statusText.textContent = 'Uploaded in Supabase Storage';
+        statusText.className = 'upload-ready';
+      }
+    } else {
+      clearImagePreview();
     }
 
     openDrawer();
   }
 
-  /* ---------- Image Upload ---------- */
-  function clearImagePreview() {
+  /* ---------- Image Upload & Progress Helpers ---------- */
+  function setUploadProgress(percent, label = '', isError = false) {
+    const wrap = document.getElementById('uploadProgressWrap');
+    const bar = document.getElementById('uploadProgressBar');
+    const text = document.getElementById('uploadProgressLabel');
+    if (!wrap || !bar || !text) return;
+
+    if (percent === null) {
+      wrap.classList.add('hidden');
+      bar.style.width = '0%';
+      text.textContent = '';
+      text.classList.remove('upload-error-text');
+      return;
+    }
+
+    wrap.classList.remove('hidden');
+    bar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+    bar.style.background = isError
+      ? '#e11d48'
+      : 'linear-gradient(90deg, #2563eb 0%, #1d4ed8 100%)';
+    text.textContent = label || `${percent}%`;
+    text.classList.toggle('upload-error-text', Boolean(isError));
+  }
+
+  function clearImagePreview(markRemoveExisting = false) {
     state.uploadedImageData = null;
     state.uploadedImageFile = null;
+    state.removeExistingImage = Boolean(markRemoveExisting);
     document.getElementById('productImageInput').value = '';
     document.getElementById('uploadPlaceholder').classList.remove('hidden');
     document.getElementById('uploadPreviewWrap').classList.add('hidden');
     document.getElementById('uploadPreviewImg').src = '';
+    const statusText = document.getElementById('uploadStatusText');
+    if (statusText) {
+      statusText.textContent = 'Ready to upload';
+      statusText.className = 'upload-ready';
+    }
+    setUploadProgress(null);
   }
 
   function handleImageFile(file) {
-    if (!file || !file.type.startsWith('image/')) {
-      showToast('Please select a valid JPG, PNG, or WebP image.', 'error');
+    const check = window.SupabaseService?.validateImageFile
+      ? window.SupabaseService.validateImageFile(file)
+      : { ok: Boolean(file && file.type.startsWith('image/')), message: 'Invalid image file.' };
+
+    if (!check.ok) {
+      showToast(check.message, 'error');
+      setUploadProgress(100, check.message, true);
       return;
     }
+
     state.uploadedImageFile = file;
+    state.removeExistingImage = false;
+    setUploadProgress(null);
     const reader = new FileReader();
     reader.onload = (e) => {
       state.uploadedImageData = e.target.result;
@@ -524,6 +725,11 @@
       document.getElementById('uploadPreviewWrap').classList.remove('hidden');
       document.getElementById('uploadPreviewImg').src = e.target.result;
       document.getElementById('uploadFileName').textContent = file.name;
+      const statusText = document.getElementById('uploadStatusText');
+      if (statusText) {
+        statusText.textContent = `${(file.size / 1024).toFixed(0)} KB · Ready to upload`;
+        statusText.className = 'upload-ready';
+      }
     };
     reader.readAsDataURL(file);
   }
@@ -557,6 +763,26 @@
     document.getElementById('viewModal').classList.add('hidden');
   }
 
+  /* ---------- Delete Confirmation Modal (YES / NO) ---------- */
+  function openDeleteModal(product) {
+    state.pendingDeleteProduct = product;
+    const label = document.getElementById('deleteProductLabel');
+    if (label) {
+      label.textContent = `${product.brand} ${product.fit} (${product.code})`;
+    }
+    const yesBtn = document.getElementById('confirmDeleteYesBtn');
+    if (yesBtn) {
+      yesBtn.disabled = false;
+      yesBtn.textContent = 'Yes, Delete';
+    }
+    document.getElementById('deleteModal')?.classList.remove('hidden');
+  }
+
+  function closeDeleteModal() {
+    state.pendingDeleteProduct = null;
+    document.getElementById('deleteModal')?.classList.add('hidden');
+  }
+
   /* ---------- Bind Events ---------- */
   function bindEvents() {
     document.getElementById('openSidebarBtn')?.addEventListener('click', openSidebar);
@@ -572,6 +798,7 @@
         if (drawer.classList.contains('is-open')) closeDrawer();
         if (sidebar.classList.contains('is-open')) closeSidebar();
         closeViewModal();
+        closeDeleteModal();
       }
     });
     document.getElementById('sidebarAddProductBtn')?.addEventListener('click', () => {
@@ -721,17 +948,7 @@
         const rawId = deleteBtn.dataset.id;
         const product = state.products.find((p) => String(p.id) === String(rawId));
         if (!product) return;
-
-        try {
-          deleteBtn.disabled = true;
-          await window.SupabaseService.deleteProduct(product.id);
-          showToast(`Deleted "${product.name}" (Code: ${product.code}) from Supabase.`);
-          await loadProductsFromSupabase(false);
-        } catch (err) {
-          deleteBtn.disabled = false;
-          const info = window.SupabaseService.classifyError(err);
-          showToast(info.message, 'error');
-        }
+        openDeleteModal(product);
       }
     });
 
@@ -765,7 +982,8 @@
     });
     document.getElementById('removeUploadBtn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      clearImagePreview();
+      const editingId = document.getElementById('editingProductId').value;
+      clearImagePreview(Boolean(editingId));
     });
     ['dragenter', 'dragover'].forEach((evt) => {
       dropzone?.addEventListener(evt, (e) => {
@@ -818,34 +1036,54 @@
         colors: selectedColors,
         colorsText: colorsTextOverride,
         stock: document.getElementById('stockQty').value,
-        status: document.getElementById('productStatus').value,
+        removeImage: state.removeExistingImage,
       };
 
       state.isSaving = true;
       saveBtn.disabled = true;
       saveLabel.textContent = editingId ? 'Updating...' : 'Saving...';
 
+      const onProgress = (pct, msg) => {
+        setUploadProgress(pct, msg, false);
+        saveLabel.textContent = pct < 100 ? `${pct}%` : editingId ? 'Updated!' : 'Saved!';
+      };
+
+      let succeeded = false;
       try {
         if (editingId) {
-          const updated = await window.SupabaseService.updateProduct(editingId, payload);
-          showToast(`Updated "${updated.code}" in Supabase Table!`);
+          const updated = await window.SupabaseService.updateProduct(
+            editingId,
+            payload,
+            state.uploadedImageFile,
+            previousProduct,
+            onProgress
+          );
+          showToast(`Updated "${updated.code}" in Supabase!`);
         } else {
-          const created = await window.SupabaseService.addProduct(payload);
+          const created = await window.SupabaseService.addProduct(
+            payload,
+            state.uploadedImageFile,
+            onProgress
+          );
           state.currentPage = 1;
-          showToast(`Saved "${created.code}" (ID: ${created.id}) to Supabase Table!`);
+          showToast(`Saved "${created.code}" (ID: ${created.id}) to Supabase!`);
         }
 
-        await loadProductsFromSupabase(false);
+        succeeded = true;
+        await loadProductsFromSupabase(false, false);
         resetFormToAddMode();
         closeDrawer();
       } catch (err) {
         const info = window.SupabaseService.classifyError(err);
+        setUploadProgress(100, info.message, true);
         showToast(info.message, 'error');
         console.error('[Supabase] Save error:', err);
       } finally {
         state.isSaving = false;
         saveBtn.disabled = false;
-        saveLabel.textContent = editingId ? 'Update Product' : 'Save Product';
+        if (!succeeded) {
+          saveLabel.textContent = editingId ? 'Update Product' : 'Save Product';
+        }
       }
     });
 
@@ -858,6 +1096,32 @@
     document.getElementById('modalCloseFooterBtn')?.addEventListener('click', closeViewModal);
     document.getElementById('viewModal')?.addEventListener('click', (e) => {
       if (e.target.id === 'viewModal') closeViewModal();
+    });
+
+    // Delete YES / NO Modal controls
+    document.getElementById('cancelDeleteNoBtn')?.addEventListener('click', closeDeleteModal);
+    document.getElementById('deleteModal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'deleteModal') closeDeleteModal();
+    });
+    document.getElementById('confirmDeleteYesBtn')?.addEventListener('click', async () => {
+      const product = state.pendingDeleteProduct;
+      if (!product) return;
+
+      const yesBtn = document.getElementById('confirmDeleteYesBtn');
+      yesBtn.disabled = true;
+      yesBtn.textContent = 'Deleting...';
+
+      try {
+        await window.SupabaseService.deleteProduct(product.id, product.imagePath);
+        closeDeleteModal();
+        showToast(`Deleted "${product.brand} ${product.fit}" (${product.code}) from Supabase.`);
+        await loadProductsFromSupabase(false, false);
+      } catch (err) {
+        yesBtn.disabled = false;
+        yesBtn.textContent = 'Yes, Delete';
+        const info = window.SupabaseService.classifyError(err);
+        showToast(info.message, 'error');
+      }
     });
     document.getElementById('modalEditBtn')?.addEventListener('click', () => {
       const product = state.products.find((p) => String(p.id) === String(state.activeModalProductId));
@@ -894,6 +1158,9 @@
 
   /* ---------- Init ---------- */
   document.addEventListener('DOMContentLoaded', async () => {
+    // Show shimmer skeleton immediately before auth check & Supabase fetch
+    showLoadingSkeletons();
+
     // Enforce verified Supabase Auth + Admin role before fetching protected stock data
     if (window.CrossCountryAuth?.verifyAdminSession) {
       const adminUser = await window.CrossCountryAuth.verifyAdminSession();
@@ -901,12 +1168,10 @@
     }
     applyActiveUserProfile();
     window.DenimCharts?.init();
-    renderTopProducts();
-    renderTable();
     bindEvents();
     if (window.lucide) {
       window.lucide.createIcons();
     }
-    loadProductsFromSupabase(false);
+    loadProductsFromSupabase(false, true);
   });
 })();

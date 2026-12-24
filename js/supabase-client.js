@@ -7,7 +7,7 @@ window.SupabaseBridge = (() => {
   const cfg = window.APP_CONFIG || {};
   const url = String(cfg.SUPABASE_URL || '').trim();
   const key = String(cfg.SUPABASE_PUBLISHABLE_KEY || cfg.SUPABASE_ANON_KEY || '').trim();
-  const bucket = String(cfg.STORAGE_BUCKET || 'product-images').trim();
+  const bucket = String(cfg.STORAGE_BUCKET || 'PRODUCT PHOTOS').trim();
   const productsTable = String(cfg.PRODUCTS_TABLE || 'Table').trim();
   const defaultLowStock = Number(cfg.LOW_STOCK_THRESHOLD || 300);
 
