@@ -95,6 +95,7 @@ export default function DashboardClient({
   const [filterFit, setFilterFit] = useState('All');
   const [filterStatus, setFilterStatus] = useState('All');
   const [filterOpen, setFilterOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [salesRange, setSalesRange] = useState<'6m' | '12m'>('6m');
   const [currentPage, setCurrentPage] = useState(1);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(
@@ -323,10 +324,14 @@ export default function DashboardClient({
   }
 
   // Computed metrics from live Supabase rows
-  const lowStockCount = useMemo(
-    () => products.filter((p) => p.stock <= p.lowStockThreshold).length,
+  const lowStockItems = useMemo(
+    () =>
+      products
+        .filter((p) => p.stock <= p.lowStockThreshold)
+        .sort((a, b) => a.stock - b.stock),
     [products]
   );
+  const lowStockCount = lowStockItems.length;
   const topProducts = useMemo(
     () => [...products].sort((a, b) => b.stock - a.stock).slice(0, 3),
     [products]
@@ -450,22 +455,61 @@ export default function DashboardClient({
             </div>
 
             <div className="top-header-right">
-              <button
-                type="button"
-                className="bell-btn"
-                aria-label="Low stock alerts"
-                onClick={() =>
-                  showToast(
-                    lowStockCount
-                      ? `${lowStockCount} product(s) at or below low stock threshold.`
-                      : 'All products are well stocked.',
-                    'info'
-                  )
-                }
-              >
-                <Bell />
-                {lowStockCount > 0 && <span className="bell-badge">{lowStockCount}</span>}
-              </button>
+              <div className="dropdown-anchor">
+                <button
+                  type="button"
+                  className="bell-btn"
+                  aria-label="Low stock alerts"
+                  aria-expanded={notifOpen}
+                  onClick={() => setNotifOpen((open) => !open)}
+                >
+                  <Bell />
+                  {lowStockCount > 0 && <span className="bell-badge">{lowStockCount}</span>}
+                </button>
+
+                {notifOpen && (
+                  <div className="dropdown-menu notif-menu" role="region" aria-label="Low stock alerts">
+                    <div className="notif-head">
+                      <span className="notif-title">Low Stock Alerts</span>
+                      <span className={`notif-count-pill ${lowStockCount === 0 ? 'is-ok' : ''}`}>
+                        {lowStockCount > 0 ? `${lowStockCount} Low` : 'All Good'}
+                      </span>
+                    </div>
+                    <div className="notif-list custom-scroll">
+                      {lowStockItems.length > 0 ? (
+                        lowStockItems.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="notif-item"
+                            onClick={() => {
+                              setNotifOpen(false);
+                              setViewingProduct(item);
+                            }}
+                          >
+                            <img src={item.image} alt={item.name} className="notif-thumb" />
+                            <div className="notif-meta">
+                              <div className="notif-name">{item.brand} {item.fit}</div>
+                              <div className="notif-sub">
+                                {[item.code, `${item.stock.toLocaleString()} Pcs`].filter(Boolean).join(' · ')}
+                              </div>
+                            </div>
+                            <span
+                              className={`status-badge ${
+                                item.stock <= 0 ? 'status-draft' : 'status-low'
+                              }`}
+                            >
+                              {item.status}
+                            </span>
+                          </button>
+                        ))
+                      ) : (
+                        <div className="notif-empty">All products are well stocked.</div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <div className="header-user-chip">
                 <div className="header-user-avatar">{adminUser.initials}</div>

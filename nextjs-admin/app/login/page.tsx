@@ -2,21 +2,53 @@
 
 import { useEffect, useState, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { createClient } from '@/utils/supabase/client';
 import './login.css';
 
 const SAVED_EMAIL_KEY = 'cc_saved_admin_email';
 
+function formatCountdown(totalSec: number): string {
+  const clamped = Math.max(0, Math.floor(totalSec));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function parseLockoutSeconds(message: string | undefined): number {
+  const text = String(message || '');
+  const secMatch = text.match(/try again in\s+(\d+)\s*seconds?/i);
+  if (secMatch) return Number(secMatch[1]);
+  if (/temporarily locked|too many failed login attempts/i.test(text)) {
+    return 15 * 60;
+  }
+  return 0;
+}
+
 export default function LoginPage() {
   const router = useRouter();
-  const supabase = createClient();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [lockSecondsLeft, setLockSecondsLeft] = useState(0);
   const [alert, setAlert] = useState<{ type: 'error' | 'info'; message: string } | null>(null);
+  const isLocked = lockSecondsLeft > 0;
+
+  useEffect(() => {
+    if (!isLocked) return;
+    const timer = window.setInterval(() => {
+      setLockSecondsLeft((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(timer);
+          setAlert({ type: 'info', message: 'Lockout period ended. You can try signing in again.' });
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isLocked]);
 
   useEffect(() => {
     try {
@@ -44,40 +76,42 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), password }),
       });
 
-      if (error || !data.user) {
-        setAlert({ type: 'error', message: error?.message || 'Invalid email or password.' });
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        locked?: boolean;
+        remainingSeconds?: number;
+        user?: { email: string };
+      };
+
+      if (!res.ok || !payload.ok) {
+        const lockSec =
+          payload.locked && payload.remainingSeconds
+            ? payload.remainingSeconds
+            : parseLockoutSeconds(payload.error);
+        if (lockSec > 0) {
+          setLockSecondsLeft(lockSec);
+          setAlert({
+            type: 'error',
+            message: `Account temporarily locked due to too many failed login attempts. Try again in ${formatCountdown(lockSec)}.`,
+          });
+        } else {
+          setAlert({ type: 'error', message: payload.error || 'Invalid email or password.' });
+        }
         setLoading(false);
         return;
       }
 
-      // Verify authorized Admin role in public.profiles
-      const { data: profile, error: profileErr } = await supabase
-        .from('profiles')
-        .select('role, full_name, email')
-        .eq('id', data.user.id)
-        .maybeSingle();
-
-      if (profileErr || !profile || String(profile.role).toLowerCase() !== 'admin') {
-        await supabase.auth.signOut();
-        setAlert({
-          type: 'error',
-          message: profileErr
-            ? profileErr.message
-            : !profile
-              ? 'No admin profile found for this user. Run supabase/admin-rls.sql.'
-              : `Access denied: your role is "${profile.role}". Admin privileges required.`,
-        });
-        setLoading(false);
-        return;
-      }
+      setLockSecondsLeft(0);
 
       try {
-        if (remember) localStorage.setItem(SAVED_EMAIL_KEY, data.user.email || email.trim());
+        if (remember) localStorage.setItem(SAVED_EMAIL_KEY, payload.user?.email || email.trim());
         else localStorage.removeItem(SAVED_EMAIL_KEY);
       } catch {
         // ignore
@@ -163,7 +197,9 @@ export default function LoginPage() {
 
           {alert && (
             <div className={`login-alert ${alert.type}`} role="alert">
-              {alert.message}
+              {lockSecondsLeft > 0
+                ? `Account temporarily locked due to too many failed login attempts. Try again in ${formatCountdown(lockSecondsLeft)}.`
+                : alert.message}
             </div>
           )}
 
@@ -276,11 +312,17 @@ export default function LoginPage() {
               </button>
             </div>
 
-            <button type="submit" disabled={loading} className="submit-btn">
-              <span>{loading ? 'Verifying...' : 'Sign In'}</span>
+            <button type="submit" disabled={loading || lockSecondsLeft > 0} className="submit-btn">
+              <span>
+                {loading
+                  ? 'Verifying...'
+                  : lockSecondsLeft > 0
+                    ? `Locked (${formatCountdown(lockSecondsLeft)})`
+                    : 'Sign In'}
+              </span>
               {loading ? (
                 <span className="spinner" aria-hidden="true" />
-              ) : (
+              ) : lockSecondsLeft > 0 ? null : (
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                   <path d="M5 12h14" />
                   <path d="m12 5 7 7-7 7" />

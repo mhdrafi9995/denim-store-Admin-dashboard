@@ -345,8 +345,46 @@
       bellBadge.style.display = lowStockCount > 0 ? 'flex' : 'none';
     }
 
+    renderNotificationMenu();
     renderTopProducts();
     window.DenimCharts?.renderStockByColor(computeStockByColorData());
+  }
+
+  /* ---------- Low Stock Notifications Dropdown ---------- */
+  function renderNotificationMenu() {
+    const listEl = document.getElementById('notificationList');
+    const pillEl = document.getElementById('notifCountPill');
+    if (!listEl) return;
+
+    const lowItems = state.products
+      .filter((p) => Number(p.stock) <= Number(p.lowStockThreshold || 300))
+      .sort((a, b) => Number(a.stock) - Number(b.stock));
+
+    if (pillEl) {
+      pillEl.textContent = lowItems.length > 0 ? `${lowItems.length} Low` : 'All Good';
+      pillEl.classList.toggle('is-ok', lowItems.length === 0);
+    }
+
+    if (lowItems.length === 0) {
+      listEl.innerHTML = '<div class="notif-empty">All products are well stocked.</div>';
+      return;
+    }
+
+    listEl.innerHTML = lowItems
+      .map((p) => {
+        const subParts = [`${formatNumber(p.stock)} Pcs`];
+        if (p.code) subParts.unshift(p.code);
+        return `
+        <button type="button" class="notif-item" data-id="${escapeHtml(p.id)}">
+          <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" class="notif-thumb" onerror="this.src='${fallbackThumb}'" />
+          <div class="notif-meta">
+            <div class="notif-name">${escapeHtml(p.brand)} ${escapeHtml(p.fit)}</div>
+            <div class="notif-sub">${escapeHtml(subParts.join(' · '))}</div>
+          </div>
+          ${getStatusBadge(p.status)}
+        </button>`;
+      })
+      .join('');
   }
 
   /* ---------- Apply Signed-In Profile to UI ---------- */
@@ -784,6 +822,8 @@
       if (e.key === 'Escape') {
         if (drawer.classList.contains('is-open')) closeDrawer();
         if (sidebar.classList.contains('is-open')) closeSidebar();
+        document.getElementById('notificationMenu')?.classList.add('hidden');
+        document.getElementById('notificationBtn')?.setAttribute('aria-expanded', 'false');
         closeViewModal();
         closeDeleteModal();
       }
@@ -810,16 +850,22 @@
       });
     });
 
-    document.getElementById('notificationBtn')?.addEventListener('click', () => {
-      const lowItems = state.products.filter(
-        (p) => Number(p.stock) <= Number(p.lowStockThreshold || 300)
-      );
-      if (lowItems.length > 0) {
-        const names = lowItems.slice(0, 3).map((p) => `${p.code} (${p.stock})`).join(', ');
-        showToast(`Low stock alert (${lowItems.length}): ${names}`, 'info');
-      } else {
-        showToast('All products are well stocked.', 'success');
-      }
+    const notifBtn = document.getElementById('notificationBtn');
+    const notifMenu = document.getElementById('notificationMenu');
+    notifBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      renderNotificationMenu();
+      const willOpen = notifMenu?.classList.contains('hidden');
+      notifMenu?.classList.toggle('hidden');
+      notifBtn.setAttribute('aria-expanded', String(Boolean(willOpen)));
+    });
+    document.getElementById('notificationList')?.addEventListener('click', (e) => {
+      const item = e.target.closest('.notif-item');
+      if (!item) return;
+      const product = state.products.find((p) => String(p.id) === String(item.dataset.id));
+      notifMenu?.classList.add('hidden');
+      notifBtn?.setAttribute('aria-expanded', 'false');
+      if (product) openViewModal(product);
     });
     document.getElementById('logoutBtn')?.addEventListener('click', () => {
       if (window.CrossCountryAuth) {
@@ -894,6 +940,10 @@
       }
       if (!filterMenu?.contains(e.target) && !filterBtn?.contains(e.target)) {
         filterMenu?.classList.add('hidden');
+      }
+      if (!notifMenu?.contains(e.target) && !notifBtn?.contains(e.target)) {
+        notifMenu?.classList.add('hidden');
+        notifBtn?.setAttribute('aria-expanded', 'false');
       }
     });
 

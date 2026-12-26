@@ -207,6 +207,127 @@ window.CrossCountryAuth = (() => {
       submitSpinner.classList.toggle('hidden', !loading);
     }
 
+    // Live 15-minute lockout countdown (server hook/API error + local UX guard for static login.html)
+    const LOCAL_LOCK_KEY = 'cc_login_lock_state';
+    const MAX_FAILED_ATTEMPTS = 3;
+    const LOCK_DURATION_MS = 15 * 60 * 1000;
+    let lockoutTimerId = null;
+
+    function getLocalLockMap() {
+      try {
+        const raw = localStorage.getItem(LOCAL_LOCK_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch {
+        return {};
+      }
+    }
+
+    function saveLocalLockMap(map) {
+      try {
+        localStorage.setItem(LOCAL_LOCK_KEY, JSON.stringify(map));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
+    function getLocalLockRemainingSec(email) {
+      const key = String(email || '').trim().toLowerCase();
+      if (!key) return 0;
+      const entry = getLocalLockMap()[key];
+      if (!entry?.lockedUntil) return 0;
+      const leftMs = Number(entry.lockedUntil) - Date.now();
+      return leftMs > 0 ? Math.ceil(leftMs / 1000) : 0;
+    }
+
+    function recordLocalFailedAttempt(email) {
+      const key = String(email || '').trim().toLowerCase();
+      if (!key) return { locked: false, attemptsLeft: MAX_FAILED_ATTEMPTS, remainingSec: 0 };
+      const map = getLocalLockMap();
+      const prev = map[key] || { attempts: 0, lockedUntil: 0 };
+      const baseAttempts = prev.lockedUntil && prev.lockedUntil <= Date.now() ? 0 : Number(prev.attempts || 0);
+      const nextAttempts = baseAttempts + 1;
+
+      if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
+        const lockedUntil = Date.now() + LOCK_DURATION_MS;
+        map[key] = { attempts: MAX_FAILED_ATTEMPTS, lockedUntil };
+        saveLocalLockMap(map);
+        return { locked: true, attemptsLeft: 0, remainingSec: Math.ceil(LOCK_DURATION_MS / 1000) };
+      }
+
+      map[key] = { attempts: nextAttempts, lockedUntil: 0 };
+      saveLocalLockMap(map);
+      return { locked: false, attemptsLeft: MAX_FAILED_ATTEMPTS - nextAttempts, remainingSec: 0 };
+    }
+
+    function clearLocalLock(email) {
+      const key = String(email || '').trim().toLowerCase();
+      if (!key) return;
+      const map = getLocalLockMap();
+      if (map[key]) {
+        delete map[key];
+        saveLocalLockMap(map);
+      }
+    }
+
+    function formatCountdown(totalSec) {
+      const clamped = Math.max(0, Math.floor(totalSec));
+      const mins = Math.floor(clamped / 60);
+      const secs = clamped % 60;
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+
+    function parseLockoutSeconds(message) {
+      const text = String(message || '');
+      const secMatch = text.match(/try again in\s+(\d+)\s*seconds?/i);
+      if (secMatch) return Number(secMatch[1]);
+      if (/temporarily locked|too many failed login attempts/i.test(text)) {
+        return 15 * 60;
+      }
+      return 0;
+    }
+
+    function stopLockoutCountdown() {
+      if (lockoutTimerId !== null) {
+        clearInterval(lockoutTimerId);
+        lockoutTimerId = null;
+      }
+    }
+
+    function startLockoutCountdown(seconds) {
+      stopLockoutCountdown();
+      let remaining = Math.max(1, Math.floor(seconds));
+
+      const renderTick = () => {
+        if (remaining <= 0) {
+          stopLockoutCountdown();
+          submitBtn.disabled = false;
+          submitText.textContent = 'Sign In';
+          submitArrow.classList.remove('hidden');
+          submitSpinner.classList.add('hidden');
+          showAlert('Lockout period ended. You can try signing in again.', 'info');
+          return;
+        }
+        submitBtn.disabled = true;
+        submitArrow.classList.add('hidden');
+        submitSpinner.classList.add('hidden');
+        submitText.textContent = `Locked (${formatCountdown(remaining)})`;
+        showAlert(
+          `Account temporarily locked due to too many failed login attempts. Try again in ${formatCountdown(remaining)}.`,
+          'error'
+        );
+        remaining -= 1;
+      };
+
+      renderTick();
+      lockoutTimerId = setInterval(renderTick, 1000);
+    }
+
+    // Resume live countdown immediately if this email is already locked locally
+    if (emailInput.value) {
+      const activeLockSec = getLocalLockRemainingSec(emailInput.value);
+      if (activeLockSec > 0) startLockoutCountdown(activeLockSec);
+    }
+
     // Surface redirect reason from guard (e.g., non-admin role)
     const params = new URLSearchParams(window.location.search);
     const reasonParam = params.get('reason');
@@ -265,15 +386,38 @@ window.CrossCountryAuth = (() => {
         return;
       }
 
+      // Check existing local UX lock before calling Supabase on static login.html
+      const existingLockSec = getLocalLockRemainingSec(email);
+      if (existingLockSec > 0) {
+        startLockoutCountdown(existingLockSec);
+        return;
+      }
+
       setLoading(true);
       try {
         const { data, error } = await sb.auth.signInWithPassword({ email, password });
         if (error || !data?.user) {
           setLoading(false);
-          showAlert(error?.message || 'Invalid email or password.', 'error');
+          const lockSec = parseLockoutSeconds(error?.message);
+          if (lockSec > 0) {
+            startLockoutCountdown(lockSec);
+            return;
+          }
+          const localRes = recordLocalFailedAttempt(email);
+          if (localRes.locked) {
+            startLockoutCountdown(localRes.remainingSec);
+            return;
+          }
+          showAlert(
+            `${error?.message || 'Invalid email or password.'} (${localRes.attemptsLeft} attempt${localRes.attemptsLeft === 1 ? '' : 's'} remaining before 15-min lockout)`,
+            'error'
+          );
           passwordInput.focus();
           return;
         }
+
+        clearLocalLock(email);
+        stopLockoutCountdown();
 
         // Verify this authenticated user has role === 'admin' in public.profiles
         const check = await fetchVerifiedAdminProfile(data.user);

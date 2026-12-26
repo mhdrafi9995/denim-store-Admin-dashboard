@@ -1,10 +1,12 @@
 # Environment & local generated config (keep secrets/project config out of Git)
 .env
 .env.local
+.env*.local
 js/config.js
 
-# Dependencies & logs
+# Dependencies, build output & logs
 node_modules/
+.vercel/
 *.log
 .DS_Store
 Thumbs.db
